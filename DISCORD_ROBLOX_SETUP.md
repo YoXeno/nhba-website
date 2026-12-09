@@ -1,0 +1,84 @@
+# Discord and Roblox account linking
+
+This adds three connected features:
+
+- Players sign in with Discord and link their Roblox account through Roblox's official authorization page.
+- After both accounts are linked, the website asks the NHBA bot to assign the **NHBA Verified** Discord role. That role marks a player as eligible to play.
+- Coaches use `/sign` in Discord to add a verified player to their school's roster. The bot checks the coach's school access and writes the signing to Supabase.
+
+The registration form still collects the requested school, grade, position, jersey number, and introduction. The Roblox username is taken from the verified Roblox account instead of typed by the player.
+
+## 1. Update Supabase
+
+In Supabase, open **SQL Editor** and run:
+
+`supabase/migrations/202612070002_discord_roblox_identity.sql`
+
+Then run `supabase/migrations/202612070003_grant_server_identity_access.sql` to give the server key the read and write access needed to save account links. The table stays unavailable to anonymous and signed-in browser roles.
+
+Also run `supabase/migrations/202612070004_grant_server_application_insert.sql` so the server can submit verified player applications. It grants `INSERT` only on the columns used by the application route; browser roles stay revoked.
+
+This creates private identity and team signing tables. It also closes the old anonymous application insert permission; the website now submits applications only after the player links accounts.
+
+## 2. Configure Discord sign-in
+
+1. Create an application at [Discord Developer Portal](https://discord.com/developers/applications).
+2. In Supabase, open **Authentication → Sign In / Providers → Discord** and enable Discord.
+3. Copy the callback URL shown by Supabase.
+4. In Discord Developer Portal, open **OAuth2** and add that Supabase callback URL under redirects.
+5. Copy Discord's Client ID and Client Secret into the Supabase Discord provider settings and save.
+6. In Supabase **Authentication → URL Configuration**, allow `http://localhost:3000/auth/callback` for local development. Add the production callback URL when the site is deployed.
+
+## 3. Configure Roblox account linking
+
+1. In [Roblox Creator Dashboard](https://create.roblox.com/dashboard/credentials), create an OAuth app.
+2. Add the redirect URI `http://localhost:3000/api/roblox/callback`.
+3. Enable the `openid` and `profile` identity scopes.
+4. Keep the Roblox Client Secret private. Add the Client ID, Client Secret, and exact redirect URI to `.env.local` using the names in `.env.example`.
+
+Roblox currently requires an account age of 13 or older to authorize OAuth apps. If NHBA expects players younger than 13, they will need a separate verification route. See [Roblox OAuth overview](https://create.roblox.com/docs/cloud/auth/oauth2-overview).
+
+## 4. Add the bot to your Discord server
+
+1. In the Discord application, open **Bot** and create the bot if needed. Copy its token.
+2. In **OAuth2 → URL Generator**, select `bot` and `applications.commands`.
+3. Grant the bot **Manage Roles** only; invite it to the NHBA server with the generated link.
+4. Create a server role named **NHBA Verified**. Place that role below the bot's highest role in the server's role list.
+5. Copy the Application ID, Public Key, Bot Token, NHBA Server ID, and NHBA Verified role ID into `.env.local` using `.env.example` as the key list.
+
+Never put `SUPABASE_SECRET_KEY`, `ROBLOX_CLIENT_SECRET`, or `DISCORD_BOT_TOKEN` in a `NEXT_PUBLIC_` variable or paste them into chat. The Supabase secret key is only used by server routes and the Discord command handler.
+
+## 5. Register the `/sign` command
+
+Copy the new entries from `.env.example` into the existing `.env.local`; keep the Supabase URL and publishable key already there. Set `NEXT_PUBLIC_SITE_URL=http://localhost:3000`, then restart the Next.js server.
+
+From the project folder, run this command. It reads the Discord settings from `.env.local` and creates or updates `/sign` in the configured NHBA server:
+
+```powershell
+npm run discord:register
+```
+
+Discord sends slash commands to a public HTTPS address. After the site is deployed, set the application's **Interactions Endpoint URL** to:
+
+`https://YOUR-SITE-DOMAIN/api/discord/interactions`
+
+Localhost is not reachable by Discord. For local slash-command testing, use a public HTTPS tunnel and set the endpoint URL to that tunnel's `/api/discord/interactions` address.
+
+## 6. Authorize coaches
+
+The `/sign` command is denied unless the signing coach has a matching row in `public.school_staff`. Use Discord Developer Mode to copy the coach's Discord user ID, then run a row like this in Supabase SQL Editor, replacing the example values:
+
+```sql
+insert into public.school_staff (discord_user_id, school, staff_role)
+values ('COACH_DISCORD_USER_ID', 'Atascocita High School', 'coach')
+on conflict (discord_user_id, school)
+do update set staff_role = excluded.staff_role;
+```
+
+Use the exact school name from the registration list. To authorize a league administrator across schools, add a row with `staff_role = 'league_admin'` and `school = '*'`.
+
+In Discord, a coach can then run `/sign`, choose the player, and select the school. The player must first link Roblox and Discord, receive the NHBA Verified role, and submit a pending application for that school on the website. The command approves that application and adds the player to the school's roster. A player can only have one active team signing at a time.
+
+## Environment values
+
+The key names and safe placeholders are in `.env.example`. `.env.local` is ignored by Git; keep all secret values there for local work and in your hosting provider's private environment settings after deployment.
