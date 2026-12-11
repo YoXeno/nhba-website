@@ -2,6 +2,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 
 const awards = [
   {
@@ -57,9 +58,9 @@ export default function AwardsPage() {
   return (
     <main className="min-h-screen bg-[#080d18] text-white">
       <div className="mx-auto max-w-7xl px-6 py-12">
-        <a href="/" className="text-sm text-gray-400 hover:text-white">
+        <Link href="/" className="text-sm text-gray-400 hover:text-white">
           ← Back to Home
-        </a>
+        </Link>
 
         <section className="mt-10">
           <p className="text-sm font-bold uppercase tracking-[0.3em] text-red-500">

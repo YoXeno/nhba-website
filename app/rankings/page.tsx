@@ -87,7 +87,7 @@ export default function RankingsPage() {
             Official Rankings
           </h1>
           <p className="mt-4 max-w-2xl text-gray-400">
-            Follow every school's performance across the National High School Basketball Association.
+            Follow every school&apos;s performance across the National High School Basketball Association.
           </p>
         </div>
 

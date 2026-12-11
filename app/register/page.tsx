@@ -129,7 +129,7 @@ export default function RegisterPage() {
             <h2 className="text-2xl font-black">Application Received</h2>
             <p className="mt-3 leading-7 text-gray-400">
               Your application is saved with pending status. The NHBA member
-              review tools will let the requested school's coach review it.
+              review tools will let the requested school&apos;s coach review it.
             </p>
 
             <div className="mt-6 rounded-xl border border-white/10 bg-white/5 p-5">
@@ -297,7 +297,7 @@ export default function RegisterPage() {
                 Application Review Process
               </p>
               <p className="mt-2 text-sm leading-6 text-gray-400">
-                Applications will be reviewed by the requested school's
+                Applications will be reviewed by the requested school&apos;s
                 coach and then submitted for league approval. A request
                 does not guarantee a roster position.
               </p>
