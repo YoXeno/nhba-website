@@ -115,6 +115,17 @@ export default function RegisterPage() {
             Start your NHBA journey. Complete your player information
             and request consideration for a school roster.
           </p>
+          <nav className="registration-policies mt-4 flex flex-wrap items-center gap-x-4 text-sm" aria-labelledby="policies-label">
+            <span id="policies-label" className="text-gray-400 max-sm:w-full">Draft policies</span>
+            <Link href="/legal/terms" target="_blank" rel="noopener noreferrer">
+              Terms of Service <span aria-hidden="true">↗</span>
+              <span className="sr-only"> (opens in a new tab)</span>
+            </Link>
+            <Link href="/legal/privacy" target="_blank" rel="noopener noreferrer">
+              Privacy Policy <span aria-hidden="true">↗</span>
+              <span className="sr-only"> (opens in a new tab)</span>
+            </Link>
+          </nav>
         </div>
 
         <AccountConnectionPanel onEligibleChange={setAccountEligible} />

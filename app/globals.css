@@ -1450,13 +1450,33 @@ button {
 
 .footer-links {
   display: flex;
-  gap: 19px;
-  color: #909baa;
-  font-size: 10px;
-  font-weight: 750;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  column-gap: clamp(12px, 2vw, 20px);
+  color: var(--silver);
+  font-size: 12px;
+  font-weight: 650;
 }
 
-.footer-links a:hover {
+.footer-links a,
+.registration-policies a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  transition: color 150ms ease;
+}
+
+.registration-policies a {
+  gap: 5px;
+  min-height: 44px;
+  color: #ff8996;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.footer-links a:is(:hover, :focus-visible),
+.registration-policies a:is(:hover, :focus-visible) {
   color: #fff;
 }
 
@@ -1501,6 +1521,20 @@ button {
 }
 
 @media (max-width: 850px) {
+  .site-footer-inner {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px 16px;
+  }
+
+  .footer-navigation {
+    grid-area: 1 / 2 / 3 / 3;
+  }
+
+  .footer-links a {
+    min-height: 44px;
+  }
+
   .site-header-inner {
     min-height: 70px;
   }
@@ -2057,6 +2091,7 @@ button {
   }
 
   .site-footer-inner {
+    display: flex;
     align-items: flex-start;
     flex-direction: column;
     gap: 12px;
@@ -2066,6 +2101,10 @@ button {
 
   .footer-motto {
     margin: 0;
+  }
+
+  .footer-links {
+    justify-content: flex-start;
   }
 }
 
