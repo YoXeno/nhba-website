@@ -55,7 +55,7 @@
   font-size: clamp(30px, min(6vw, 9.5vh), 80px);
   font-weight: 950;
   line-height: .98;
-  letter-spacing: -.075em;
+  letter-spacing: -.06em;
   text-wrap: balance;
   overflow-wrap: anywhere;
 }

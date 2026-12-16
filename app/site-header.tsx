@@ -10,8 +10,9 @@ const navigationGroups = [
     links: [
       { label: "Rankings", href: "/rankings", detail: "National and regional" },
       { label: "Schools", href: "/schools", detail: "Meet the league" },
-      { label: "Players", href: "/players", detail: "Find your next teammate" },
+      { label: "Players", href: "/players", detail: "Profiles and registration" },
       { label: "Statistics", href: "/statistics", detail: "Official numbers" },
+      { label: "Film room", href: "/#film-room", detail: "Trailers, highlights and mixtapes" },
     ],
   },
   {
@@ -37,26 +38,47 @@ const navigationGroups = [
 export default function SiteHeader() {
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const desktopNavRef = useRef<HTMLElement>(null);
+  const mobileNavRef = useRef<HTMLDetailsElement>(null);
+
+  function closeMobile() {
+    if (mobileNavRef.current?.open) mobileNavRef.current.open = false;
+  }
 
   useEffect(() => {
-    function closeOnOutsidePointer(event: PointerEvent) {
-      if (event.target instanceof Node && !desktopNavRef.current?.contains(event.target)) {
-        setOpenMenu(null);
-      }
+    function closeOutside(event: Event) {
+      if (!(event.target instanceof Node)) return;
+      if (!desktopNavRef.current?.contains(event.target)) setOpenMenu(null);
+      if (!mobileNavRef.current?.contains(event.target)) closeMobile();
+    }
+
+    function closeBoth() {
+      setOpenMenu(null);
+      closeMobile();
     }
 
     function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape" && openMenu) {
+      if (event.key !== "Escape") return;
+      if (mobileNavRef.current?.open) {
+        closeMobile();
+        mobileNavRef.current.querySelector("summary")?.focus();
+      } else if (openMenu) {
         setOpenMenu(null);
         document.getElementById(`nav-trigger-${openMenu}`)?.focus();
       }
     }
 
-    document.addEventListener("pointerdown", closeOnOutsidePointer);
+    const mobile = window.matchMedia("(max-width: 850px)");
+    mobile.addEventListener("change", closeBoth);
+    window.addEventListener("popstate", closeBoth);
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("focusin", closeOutside);
     document.addEventListener("keydown", closeOnEscape);
 
     return () => {
-      document.removeEventListener("pointerdown", closeOnOutsidePointer);
+      mobile.removeEventListener("change", closeBoth);
+      window.removeEventListener("popstate", closeBoth);
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("focusin", closeOutside);
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, [openMenu]);
@@ -73,14 +95,13 @@ export default function SiteHeader() {
         </Link>
 
         <nav className="desktop-nav" aria-label="Main navigation" ref={desktopNavRef}>
-          <Link className="desktop-home-link" href="/">Home</Link>
+          <Link className="desktop-home-link" href="/" onClick={() => setOpenMenu(null)}>Home</Link>
           {navigationGroups.map((group) => (
             <div className={`nav-dropdown${openMenu === group.id ? " is-open" : ""}`} key={group.id}>
               <button
                 className="nav-dropdown-trigger"
                 id={`nav-trigger-${group.id}`}
                 type="button"
-                aria-haspopup="true"
                 aria-expanded={openMenu === group.id}
                 aria-controls={`nav-menu-${group.id}`}
                 onClick={() => setOpenMenu((current) => current === group.id ? null : group.id)}
@@ -91,6 +112,7 @@ export default function SiteHeader() {
                 className="nav-dropdown-panel"
                 id={`nav-menu-${group.id}`}
                 aria-hidden={openMenu !== group.id}
+                inert={openMenu !== group.id}
               >
                 <span className="dropdown-eyebrow">Explore NHBA</span>
                 {group.links.map((link) => (
@@ -108,23 +130,23 @@ export default function SiteHeader() {
           <Link className="header-register-link" href="/register">
             <span>Get involved</span><span aria-hidden="true">↗</span>
           </Link>
-          <details className="mobile-nav">
-            <summary aria-label="Open navigation menu">
+          <details className="mobile-nav" ref={mobileNavRef}>
+            <summary aria-label="Navigation menu">
               <span className="mobile-nav-word">Menu</span>
               <span className="mobile-nav-icon" aria-hidden="true"><i /><i /></span>
             </summary>
-            <div className="mobile-nav-panel">
-              <Link className="mobile-home-link" href="/">Home</Link>
+            <nav className="mobile-nav-panel" aria-label="Main navigation">
+              <Link className="mobile-home-link" href="/" onClick={closeMobile}>Home</Link>
               {navigationGroups.map((group) => (
                 <div className="mobile-nav-group" key={group.label}>
                   <span>{group.label}</span>
                   {group.links.map((link) => (
-                    <Link href={link.href} key={link.href}>{link.label}<span aria-hidden="true">↗</span></Link>
+                    <Link href={link.href} key={link.href} onClick={closeMobile}>{link.label}<span aria-hidden="true">↗</span></Link>
                   ))}
                 </div>
               ))}
-              <Link className="mobile-register-link" href="/register">Player registration <span aria-hidden="true">↗</span></Link>
-            </div>
+              <Link className="mobile-register-link" href="/register" onClick={closeMobile}>Player registration <span aria-hidden="true">↗</span></Link>
+            </nav>
           </details>
         </div>
       </div>
