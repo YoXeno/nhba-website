@@ -1,6 +1,7 @@
 
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 
 type Role = "Player" | "Coach" | "Administrator";
@@ -64,12 +65,12 @@ export default function PortalPage() {
           <div className="mb-5">
             <h2 className="text-lg font-bold">Choose Dashboard View</h2>
             <p className="mt-1 text-sm text-gray-400">
-              Preview the different NHBA account experiences.
+              Access your NHBA account or enter your authorized staff or coach portal.
             </p>
           </div>
 
           <div className="flex flex-wrap gap-3">
-            {(["Player", "Coach", "Administrator"] as Role[]).map((item) => (
+            {(["Player"] as Role[]).map((item) => (
               <button
                 key={item}
                 onClick={() => setRole(item)}
@@ -82,6 +83,8 @@ export default function PortalPage() {
                 {item}
               </button>
             ))}
+            <Link href="/coach" className="rounded-lg border border-white/10 bg-white/5 px-5 py-3 text-sm font-bold text-gray-400 transition hover:bg-white/10 hover:text-white">Coach Portal</Link>
+            <Link href="/staff" className="rounded-lg border border-white/10 bg-white/5 px-5 py-3 text-sm font-bold text-gray-400 transition hover:bg-white/10 hover:text-white">Staff Portal</Link>
           </div>
         </section>
 
