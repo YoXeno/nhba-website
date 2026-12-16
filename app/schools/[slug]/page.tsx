@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Suspense } from "react";
 import { EmptyPanel, LeaguePage } from "../../league-ui";
+import { unpublished } from "../../league-data/feed";
+import { SchoolRoster } from "../../league-data/players";
 import { SchoolError, SchoolLoading } from "../school-states";
 import { locationOf, useSchools } from "../use-schools";
 
@@ -36,8 +38,16 @@ function SchoolProfile() {
       <section aria-labelledby="team-overview">
         <h2 className="league-heading" id="team-overview">Team overview</h2>
         <div className="league-grid mt-5">
+          <article className="league-block flex flex-col items-start">
+            <h3 className="eyebrow">Roster</h3>
+            <SchoolRoster
+              school={school}
+              feed={unpublished}
+              pending={<p className="league-copy mt-3">Players and coaches have yet to be published here.</p>}
+            />
+            <Link className="text-link" href="/players">Player directory<span aria-hidden="true">↗</span></Link>
+          </article>
           {[
-            ["Roster", "Players and coaches have yet to be published here.", "/players", "Player directory"],
             ["Schedule", "School matchups are pending publication.", "/schedule", "League schedule"],
             ["Season record", "Verified results and ratings aren’t available here yet.", "/rankings", "View rankings"],
           ].map(([title, detail, href, action]) => (

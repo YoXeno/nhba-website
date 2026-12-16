@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import { EmptyPanel, FieldSelect, LeaguePage } from "../league-ui";
+import { unpublished } from "../league-data/feed";
+import { Schedule, Scores } from "../league-data/games";
 
 const rounds = Array.from({ length: 14 }, (_, index) => index + 1);
 const regions = ["All regions", "South", "Midwest", "Northeast", "West"];
@@ -65,10 +67,15 @@ export default function SchedulePage() {
           <FieldSelect label="Region" options={regions} value={region} onChange={setRegion} />
           <FieldSelect label="Game status" options={statuses} value={status} onChange={setStatus} />
         </div>
-        <EmptyPanel title={`Round ${round} matchups unavailable`}>
-          <span className="mb-2 block font-semibold text-slate-300">{region} · {status}</span>
-          Matchups will appear here when NHBA publishes the schedule.
-        </EmptyPanel>
+        <Schedule
+          feed={unpublished}
+          pending={
+            <EmptyPanel title={`Round ${round} matchups unavailable`}>
+              <span className="mb-2 block font-semibold text-slate-300">{region} · {status}</span>
+              Matchups will appear here when NHBA publishes the schedule.
+            </EmptyPanel>
+          }
+        />
       </section>
 
       <section id="results" aria-labelledby="results-heading" tabIndex={-1}>
@@ -78,10 +85,15 @@ export default function SchedulePage() {
             League statistics <span aria-hidden="true">↗</span>
           </Link>
         </div>
-        <EmptyPanel title="No verified scores available">
-          Coaches submit final scores and Practical Basketball box scores for NHBA review.
-          Only approved results count toward player statistics, team records and Elo ratings.
-        </EmptyPanel>
+        <Scores
+          feed={unpublished}
+          pending={
+            <EmptyPanel title="No verified scores available">
+              Coaches submit final scores and Practical Basketball box scores for NHBA review.
+              Only approved results count toward player statistics, team records and Elo ratings.
+            </EmptyPanel>
+          }
+        />
       </section>
 
       <section className="league-block" aria-labelledby="format-heading">

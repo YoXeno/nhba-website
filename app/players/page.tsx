@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { EmptyPanel, LeaguePage } from "../league-ui";
+import { unpublished } from "../league-data/feed";
+import { PlayerDirectory } from "../league-data/players";
 
 export const metadata = { title: "Players | NHBA" };
 
@@ -10,10 +12,15 @@ export default function PlayersPage() {
       title="Player profiles"
       description="Follow the players representing their schools in Practical Basketball."
     >
-      <EmptyPanel title="Public profiles are pending">
-        Player profiles will appear here when NHBA publishes its rosters.
-        You can already <Link href="/schools">explore the schools</Link> in each region.
-      </EmptyPanel>
+      <PlayerDirectory
+        feed={unpublished}
+        pending={
+          <EmptyPanel title="Public profiles are pending">
+            Player profiles will appear here when NHBA publishes its rosters.
+            You can already <Link href="/schools">explore the schools</Link> in each region.
+          </EmptyPanel>
+        }
+      />
       <div className="league-grid">
         <section className="league-block flex flex-col items-start">
           <p className="eyebrow">New players</p>
