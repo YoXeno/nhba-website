@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Geist, Geist_Mono } from "next/font/google";
+import FooterLegalLinks from "./footer-legal-links";
 import SiteHeader from "./site-header";
 import "./globals.css";
 
@@ -40,10 +41,13 @@ export default function RootLayout({
               </div>
             </div>
             <p className="footer-motto">One Nation. One Game.</p>
-            <div className="footer-links" aria-label="Portal links">
-              <Link href="/portal">Player</Link>
-              <Link href="/coach/login">Coach</Link>
-              <Link href="/staff/login">Staff</Link>
+            <div className="footer-navigation">
+              <nav className="footer-links" aria-label="Portals">
+                <Link href="/portal">Player</Link>
+                <Link href="/coach/login">Coach</Link>
+                <Link href="/staff/login">Staff</Link>
+              </nav>
+              <FooterLegalLinks />
             </div>
           </div>
         </footer>
