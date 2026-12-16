@@ -1134,10 +1134,10 @@ button {
   display: block;
   height: 100%;
   background: linear-gradient(90deg, #d9223a, #fa6b79);
-  transition: width 220ms ease;
+  transform-origin: left;
+  transition: transform 220ms ease;
 }
 
-.showcase-loading,
 .showcase-empty {
   display: flex;
   min-height: 216px;
@@ -1149,21 +1149,6 @@ button {
   border-radius: 9px;
   background: rgba(12, 20, 33, 0.8);
   text-align: center;
-}
-
-.showcase-loading {
-  gap: 12px;
-  color: #9aa5b4;
-  font-size: 11px;
-}
-
-.loading-orb {
-  width: 22px;
-  height: 22px;
-  border: 2px solid rgba(255, 255, 255, 0.15);
-  border-top-color: #ed4055;
-  border-radius: 50%;
-  animation: loading-spin 800ms linear infinite;
 }
 
 .showcase-empty-mark {
@@ -1492,10 +1477,6 @@ button {
 @keyframes hero-glow {
   from { opacity: 0.75; }
   to { opacity: 1; }
-}
-
-@keyframes loading-spin {
-  to { transform: rotate(360deg); }
 }
 
 @media (max-width: 1050px) {
@@ -2005,7 +1986,6 @@ button {
     display: none;
   }
 
-  .showcase-loading,
   .showcase-empty {
     min-height: 220px;
   }

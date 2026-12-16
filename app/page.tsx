@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import HomeShowcase from "./home-showcase";
+import HomeLeague from "./home-league";
 
 const leagueFacts = [
   { value: "32", label: "Founding schools" },
@@ -103,71 +103,7 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="section-block league-center" id="league-center" aria-labelledby="league-center-title">
-        <div className="page-container">
-          <div className="section-heading-row">
-            <div>
-              <p className="eyebrow">The national picture</p>
-              <h2 className="section-title" id="league-center-title">League center</h2>
-              <p className="section-intro">
-                The place to find the next game, the latest result, and where every school stands.
-              </p>
-            </div>
-            <span className="season-chip"><span aria-hidden="true" /> Season information pending</span>
-          </div>
-
-          <div className="league-center-grid">
-            <article className="league-panel matchup-panel">
-              <div className="league-panel-topline">
-                <span className="panel-icon" aria-hidden="true">VS</span>
-                <span className="panel-status">SCHEDULE</span>
-              </div>
-              <h3>Upcoming matchups</h3>
-              <p className="league-empty-copy">No games have been scheduled yet.</p>
-              <p className="league-empty-detail">Official matchups will appear here when the schedule is released.</p>
-              <Link className="text-link" href="/schedule">Open the schedule <span aria-hidden="true">↗</span></Link>
-            </article>
-
-            <article className="league-panel result-panel">
-              <div className="league-panel-topline">
-                <span className="panel-icon" aria-hidden="true">01</span>
-                <span className="panel-status">GAME RESULTS</span>
-              </div>
-              <h3>Latest results</h3>
-              <p className="league-empty-copy">No verified results are available yet.</p>
-              <p className="league-empty-detail">Only reviewed game results will be shown in the league center.</p>
-              <Link className="text-link" href="/schedule">View all games <span aria-hidden="true">↗</span></Link>
-            </article>
-
-            <article className="league-panel ranking-panel">
-              <div className="league-panel-topline">
-                <span className="panel-icon" aria-hidden="true">#</span>
-                <span className="panel-status">NATIONAL RANKINGS</span>
-              </div>
-              <h3>The race starts here</h3>
-              <p className="league-empty-copy">Official rankings have not been released.</p>
-              <p className="league-empty-detail">Rankings begin after verified games are played.</p>
-              <Link className="text-link" href="/rankings">Explore rankings <span aria-hidden="true">↗</span></Link>
-            </article>
-          </div>
-        </div>
-      </section>
-
-      <section className="section-block regions-section" id="schools" aria-labelledby="regions-title">
-        <div className="page-container">
-          <div className="section-heading-row region-heading-row">
-            <div>
-              <p className="eyebrow">Coast to coast</p>
-              <h2 className="section-title" id="regions-title">Four regions. One league.</h2>
-              <p className="section-intro">
-                Explore NHBA schools across the South, Midwest, Northeast, and West.
-              </p>
-            </div>
-            <Link className="button button-outline" href="/schools">Full school directory <span aria-hidden="true">↗</span></Link>
-          </div>
-          <HomeShowcase />
-        </div>
-      </section>
+      <HomeLeague />
 
       <section className="section-block media-section" aria-labelledby="media-title">
         <div className="page-container">

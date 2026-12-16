@@ -1,0 +1,35 @@
+.school-loading {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr));
+}
+
+.school-skeleton {
+  min-height: 218px;
+  border-radius: 10px;
+  padding: 22px;
+  border: 1px solid #ffffff14;
+  background: linear-gradient(125deg, #141e2e, #0c1421);
+  display: grid;
+  align-content: center;
+  gap: 13px;
+}
+
+.school-skeleton span {
+  display: block;
+  background: #26344a;
+  height: 11px;
+  border-radius: 4px;
+  width: 45%;
+  animation: school-pulse 1.1s ease-in-out infinite alternate;
+}
+
+.school-skeleton span:first-child { width: 44px; height: 44px; border-radius: 50%; }
+.school-skeleton span:nth-child(2) { width: 78%; max-width: 420px; height: 22px; }
+.school-skeleton span:nth-child(3) { max-width: 240px; }
+.school-skeleton span:last-child { width: 25%; max-width: 110px; }
+
+@keyframes school-pulse {
+  from { opacity: .35; }
+  to { opacity: .95; }
+}
