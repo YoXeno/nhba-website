@@ -16,7 +16,7 @@ export default async function CoachLoginPage() {
         <p className="text-xs font-bold uppercase tracking-widest text-red-500">NHBA Coaching</p>
         <h1 className="mt-3 text-3xl font-black">Coach Login</h1>
         <p className="mt-3 text-sm leading-6 text-gray-400">
-          Access your officially assigned school's coaching dashboard.
+          Open the coaching dashboard for your assigned school.
         </p>
         {access.signedIn ? (
           <p className="mt-6 rounded-lg bg-red-500/10 p-4 text-sm text-red-300">

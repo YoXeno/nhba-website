@@ -63,13 +63,16 @@ export default function AccountConnectionPanel({
     let active = true;
     const params = new URLSearchParams(window.location.search);
     const code = params.get("account_error") ?? params.get("roblox_result");
-    if (code && resultMessages[code]) setMessage(resultMessages[code]);
 
     fetch("/api/account/status", { cache: "no-store" })
       .then(async (response) => {
         const result = await response.json();
         if (!response.ok) throw new Error(result.error ?? "Account status is unavailable.");
-        if (active) setStatus({ ...emptyStatus, ...result });
+        if (!active) return;
+        setStatus({ ...emptyStatus, ...result });
+        if (code && Object.hasOwn(resultMessages, code) && (code !== "verified" || result.eligible)) {
+          setMessage(resultMessages[code]);
+        }
       })
       .catch((error: unknown) => {
         if (active) setMessage(error instanceof Error ? error.message : "Account status is unavailable.");

@@ -83,29 +83,34 @@ export default function StaffDashboard() {
   const [coachSchool, setCoachSchool] = useState("");
   const [coachHead, setCoachHead] = useState(false);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-
-    try {
-      const response = await fetch("/api/staff/management", {
-        cache: "no-store",
+  const loadData = useCallback((signal?: AbortSignal) => {
+    return fetch("/api/staff/management", { cache: "no-store", signal })
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error ?? "Unable to load staff data.");
+        if (!signal?.aborted) setData(result);
+      })
+      .catch((error: unknown) => {
+        if (!signal?.aborted) {
+          setMessage(error instanceof Error ? error.message : "Unable to load data.");
+        }
+      })
+      .finally(() => {
+        if (!signal?.aborted) setLoading(false);
       });
-
-      const result = await response.json();
-
-      if (!response.ok) throw new Error(result.error ?? "Unable to load staff data.");
-
-      setData(result);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Unable to load data.");
-    } finally {
-      setLoading(false);
-    }
   }, []);
 
   useEffect(() => {
-    void loadData();
+    const controller = new AbortController();
+    void loadData(controller.signal);
+    return () => controller.abort();
   }, [loadData]);
+
+  function refreshData(message = "") {
+    setMessage(message);
+    setLoading(true);
+    return loadData();
+  }
 
   async function performAction(payload: Record<string, unknown>) {
     setBusy(true);
@@ -122,8 +127,7 @@ export default function StaffDashboard() {
 
       if (!response.ok) throw new Error(result.error ?? "Action failed.");
 
-      setMessage("Changes saved successfully.");
-      await loadData();
+      await refreshData("Changes saved successfully.");
       return true;
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Action failed.");
@@ -257,7 +261,7 @@ export default function StaffDashboard() {
                       Your current NHBA management overview.
                     </p>
                   </div>
-                  <button className={buttonClass} onClick={loadData}>
+                  <button className={buttonClass} onClick={() => refreshData()}>
                     Refresh Data
                   </button>
                 </div>
