@@ -1,8 +1,8 @@
-
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
+import { useState } from "react";
+import { ChoiceGroup, EmptyPanel, FieldSelect, LeaguePage } from "../league-ui";
 
 const regions = ["South", "West", "Midwest", "Northeast"];
 
@@ -19,198 +19,104 @@ const nationalRounds = [
   "National Championship",
 ];
 
+const qualification = [
+  {
+    title: "Regional tournaments",
+    description: "Each region hosts a four-school single-elimination tournament in each division, for eight tournaments in all.",
+  },
+  {
+    title: "National qualification",
+    description: "Both finalists from each regional tournament qualify for nationals, giving 16 schools a place in the national field.",
+  },
+  {
+    title: "National championships",
+    description: "Eight schools enter each of the two national brackets. Division I and Division II each crown a national champion.",
+  },
+];
+
 export default function ChampionshipsPage() {
   const [division, setDivision] = useState("Division I");
   const [region, setRegion] = useState("South");
   const [tournament, setTournament] = useState("Regional");
+  const regional = tournament === "Regional";
+  const rounds = regional ? regionalRounds : nationalRounds;
 
   return (
-    <main className="min-h-screen bg-[#080d18] text-white">
-      <div className="mx-auto max-w-7xl px-6 py-12">
-        <Link href="/" className="text-sm text-gray-400 hover:text-white">
-          ← Back to Home
-        </Link>
-
-        <section className="mt-10">
-          <p className="text-sm font-bold uppercase tracking-[0.3em] text-red-500">
-            NHBA Postseason
-          </p>
-          <h1 className="mt-3 text-4xl font-black tracking-tight md:text-6xl">
-            CHAMPIONSHIPS
-          </h1>
-          <p className="mt-4 max-w-2xl text-gray-400">
-            The road to the national championship begins in the regions.
-            Compete for a regional title, earn a national tournament spot,
-            and pursue the NHBA crown.
-          </p>
-        </section>
-
-        <section className="mt-10 grid gap-4 sm:grid-cols-4">
-          {[
-            ["Regional Tournaments", "8"],
-            ["Regional Qualifiers", "16"],
-            ["National Brackets", "2"],
-            ["National Champions", "2"],
-          ].map(([label, value]) => (
-            <div
-              key={label}
-              className="rounded-xl border border-white/10 bg-[#111a2b] p-5"
-            >
-              <p className="text-sm text-gray-400">{label}</p>
-              <p className="mt-2 text-3xl font-black">{value}</p>
-            </div>
-          ))}
-        </section>
-
-        <section className="mt-10 rounded-xl border border-white/10 bg-[#111a2b] p-5">
-          <p className="text-sm font-bold uppercase tracking-widest text-red-500">
-            Tournament Explorer
-          </p>
-
-          <div className="mt-5 flex flex-wrap gap-3">
-            {["Regional", "National"].map((item) => (
-              <button
-                key={item}
-                onClick={() => setTournament(item)}
-                className={`rounded-lg px-6 py-3 text-sm font-bold ${
-                  tournament === item
-                    ? "bg-red-600 text-white"
-                    : "bg-white/5 text-gray-400 hover:bg-white/10"
-                }`}
-              >
-                {item} Tournament
-              </button>
-            ))}
-          </div>
-
-          <div className="mt-5 grid gap-4 md:grid-cols-2">
-            <select
-              value={division}
-              onChange={(e) => setDivision(e.target.value)}
-              className="rounded-lg border border-white/10 bg-[#080d18] px-4 py-3 text-sm outline-none"
-            >
-              {divisions.map((item) => (
-                <option key={item}>{item}</option>
-              ))}
-            </select>
-
-            {tournament === "Regional" && (
-              <select
-                value={region}
-                onChange={(e) => setRegion(e.target.value)}
-                className="rounded-lg border border-white/10 bg-[#080d18] px-4 py-3 text-sm outline-none"
-              >
-                {regions.map((item) => (
-                  <option key={item}>{item}</option>
-                ))}
-              </select>
-            )}
-          </div>
-        </section>
-
-        <section className="mt-8 rounded-xl border border-white/10 bg-[#111a2b] p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-bold uppercase tracking-widest text-red-500">
-                {tournament} Tournament
-              </p>
-              <h2 className="mt-2 text-2xl font-black">
-                {tournament === "Regional" ? `${region} Region` : "National Championship"}
-              </h2>
-              <p className="mt-1 text-sm text-gray-400">{division}</p>
-            </div>
-
-            <span className="rounded-full bg-yellow-500/10 px-3 py-1 text-xs font-bold text-yellow-400">
-              BRACKET PENDING
-            </span>
-          </div>
-
-          <div className="mt-8 rounded-xl border border-dashed border-white/15 px-6 py-16 text-center">
-            <div className="text-4xl">🏆</div>
-            <h3 className="mt-5 text-xl font-bold">
-              Tournament Bracket Not Available
-            </h3>
-            <p className="mx-auto mt-3 max-w-lg text-sm leading-6 text-gray-400">
-              Official brackets will appear after the regular season
-              rankings are finalized and regional championship
-              participants are confirmed.
-            </p>
-          </div>
-
-          <div className="mt-8">
-            <h3 className="font-bold">Tournament Format</h3>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {(tournament === "Regional"
-                ? regionalRounds
-                : nationalRounds
-              ).map((item, index) => (
-                <div
-                  key={item}
-                  className="rounded-lg border border-white/10 bg-[#080d18] p-4"
-                >
-                  <p className="text-xs font-bold uppercase tracking-widest text-red-500">
-                    Stage {index + 1}
-                  </p>
-                  <p className="mt-2 font-bold">{item}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section className="mt-10">
-          <h2 className="text-xl font-bold">Road to Nationals</h2>
-          <div className="mt-5 grid gap-4 md:grid-cols-3">
-            {[
-              [
-                "01",
-                "Regional Championship",
-                "Four schools from each region compete in their division's single-elimination tournament.",
-              ],
-              [
-                "02",
-                "National Qualification",
-                "The top two finishers from each regional tournament earn national tournament spots.",
-              ],
-              [
-                "03",
-                "National Championship",
-                "Eight qualified schools compete in each division's national bracket.",
-              ],
-            ].map(([number, title, description]) => (
-              <div
-                key={number}
-                className="rounded-xl border border-white/10 bg-[#111a2b] p-5"
-              >
-                <p className="text-sm font-black text-red-500">{number}</p>
-                <h3 className="mt-3 font-bold">{title}</h3>
-                <p className="mt-2 text-sm leading-6 text-gray-400">
-                  {description}
-                </p>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="mt-10 rounded-xl border border-white/10 bg-[#111a2b] p-6">
-          <p className="text-sm font-bold uppercase tracking-widest text-red-500">
-            NHBA Archives
-          </p>
-          <h2 className="mt-3 text-xl font-bold">Championship History</h2>
-          <p className="mt-3 text-sm leading-6 text-gray-400">
-            Past regional champions, national champions, tournament brackets,
-            championship game results, and season records will be archived
-            here. Only officially verified results will be recorded.
-          </p>
-          <div className="mt-6 rounded-lg border border-dashed border-white/15 p-6 text-center">
-            <p className="font-bold">No Championship History Yet</p>
-            <p className="mt-2 text-sm text-gray-400">
-              NHBA Season 1 history will appear here after the first
-              championship tournaments are completed.
-            </p>
-          </div>
-        </section>
+    <LeaguePage
+      eyebrow="NHBA postseason"
+      title="Championships"
+      description="Follow the path from regional semifinals to the national title in each division."
+    >
+      <div className="league-controls">
+        <ChoiceGroup
+          label="Tournament"
+          options={["Regional", "National"]}
+          value={tournament}
+          onChange={setTournament}
+        />
+        <FieldSelect label="Division" options={divisions} value={division} onChange={setDivision} />
+        {regional && (
+          <FieldSelect label="Region" options={regions} value={region} onChange={setRegion} />
+        )}
       </div>
-    </main>
+
+      <section aria-labelledby="tournament-title">
+        <h2 className="league-heading" id="tournament-title" aria-live="polite" aria-atomic="true">
+          {regional ? region + " Region" : "National championship"} · {division}
+        </h2>
+        <div className="mt-5 grid gap-4 md:grid-cols-[2fr_3fr]">
+          <div className="league-block">
+            <h3 className="eyebrow">Tournament rounds</h3>
+            <ol className="mt-5">
+              {rounds.map((round, index) => (
+                <li key={round} className="relative flex items-start gap-4 pb-6 last:pb-0">
+                  {index < rounds.length - 1 && (
+                    <span className="absolute top-5 -bottom-5 left-5 w-px bg-white/15" aria-hidden="true" />
+                  )}
+                  <span
+                    className={`relative grid size-10 shrink-0 place-items-center rounded-full border text-xs font-black tracking-wide ${
+                      index === rounds.length - 1
+                        ? "border-[#ff7887]/50 bg-[#a82138] text-white"
+                        : "border-white/20 bg-[#192943] text-slate-200"
+                    }`}
+                    aria-hidden="true"
+                  >
+                    0{index + 1}
+                  </span>
+                  <span className="flex min-h-10 items-center leading-tight font-extrabold tracking-tight">{round}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <EmptyPanel title="Bracket pending">
+            {regional
+              ? "The league confirms regional matchups after the regular season rankings are final."
+              : "The national bracket follows the regional finals. The top two schools from each region qualify."}
+          </EmptyPanel>
+        </div>
+      </section>
+
+      <section aria-labelledby="qualification-title">
+        <h2 id="qualification-title" className="league-heading">Road to nationals</h2>
+        <ol className="mt-5 grid gap-4 md:grid-cols-3">
+          {qualification.map((step, index) => (
+            <li key={step.title} className="league-block">
+              <p className="eyebrow">Step 0{index + 1}</p>
+              <h3 className="mt-2 text-lg leading-tight font-extrabold tracking-tight">{step.title}</h3>
+              <p className="mt-3 text-sm leading-relaxed text-slate-300">{step.description}</p>
+            </li>
+          ))}
+        </ol>
+        <Link className="text-link" href="/rankings">Explore rankings <span aria-hidden="true">↗</span></Link>
+      </section>
+
+      <section className="border-t border-white/10 pt-6">
+        <h2 className="league-heading">Championship history</h2>
+        <p className="league-copy">
+          No championship results are available here yet. The NHBA archive will include verified
+          regional and national champions, brackets, game results and season records.
+        </p>
+      </section>
+    </LeaguePage>
   );
 }

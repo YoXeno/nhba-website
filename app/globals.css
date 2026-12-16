@@ -222,6 +222,8 @@ button {
   left: -18px;
   display: grid;
   width: 272px;
+  max-height: calc(100svh - 90px);
+  overflow-y: auto;
   gap: 4px;
   padding: 12px;
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -766,8 +768,8 @@ button {
 }
 
 .panel-status {
-  color: #778397;
-  font-size: 8px;
+  color: #a2afc1;
+  font-size: 10px;
   font-weight: 850;
   letter-spacing: 0.17em;
 }
@@ -782,15 +784,15 @@ button {
 .league-empty-copy {
   margin: 10px 0 0;
   color: #d0d5de;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
 }
 
 .league-empty-detail {
   max-width: 270px;
   margin: 7px 0 0;
-  color: #8390a2;
-  font-size: 11px;
+  color: #a2afc1;
+  font-size: 13px;
   line-height: 1.6;
 }
 
@@ -802,7 +804,7 @@ button {
   margin-top: auto;
   padding-top: 19px;
   color: #ff7887;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 800;
   transition: color 150ms ease;
 }
@@ -891,7 +893,7 @@ button {
   align-items: center;
   justify-content: space-between;
   color: #8794a8;
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 850;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -915,7 +917,7 @@ button {
   justify-content: flex-start;
   margin-top: 7px;
   color: #a6b0bf;
-  font-size: 9px;
+  font-size: 12px;
   letter-spacing: 0.03em;
   text-transform: none;
 }
@@ -945,14 +947,14 @@ button {
 }
 
 .division-switch button {
-  min-height: 31px;
+  min-height: 40px;
   padding: 0 10px;
   border: 1px solid transparent;
   border-radius: 5px;
   background: transparent;
   color: #8793a4;
   cursor: pointer;
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 750;
   transition: background 150ms ease, color 150ms ease;
 }
@@ -998,8 +1000,8 @@ button {
 
 .carousel-buttons button {
   display: grid;
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   place-items: center;
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 6px;
@@ -1074,7 +1076,7 @@ button {
 
 .school-feature-kicker {
   color: #ff7784;
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 850;
   letter-spacing: 0.13em;
   text-transform: uppercase;
@@ -1091,7 +1093,7 @@ button {
 .school-feature-copy p {
   margin: 6px 0 0;
   color: #98a3b2;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .school-feature-link {
@@ -1100,7 +1102,7 @@ button {
   gap: 8px;
   margin-top: 13px;
   color: #fff;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 800;
 }
 
@@ -1134,10 +1136,10 @@ button {
   display: block;
   height: 100%;
   background: linear-gradient(90deg, #d9223a, #fa6b79);
-  transition: width 220ms ease;
+  transform-origin: left;
+  transition: transform 220ms ease;
 }
 
-.showcase-loading,
 .showcase-empty {
   display: flex;
   min-height: 216px;
@@ -1149,21 +1151,6 @@ button {
   border-radius: 9px;
   background: rgba(12, 20, 33, 0.8);
   text-align: center;
-}
-
-.showcase-loading {
-  gap: 12px;
-  color: #9aa5b4;
-  font-size: 11px;
-}
-
-.loading-orb {
-  width: 22px;
-  height: 22px;
-  border: 2px solid rgba(255, 255, 255, 0.15);
-  border-top-color: #ed4055;
-  border-radius: 50%;
-  animation: loading-spin 800ms linear infinite;
 }
 
 .showcase-empty-mark {
@@ -1200,13 +1187,6 @@ button {
 /* Media shelf */
 .media-section {
   background: #080d18;
-}
-
-.media-note {
-  padding-bottom: 3px;
-  color: #8692a3;
-  font-size: 10px;
-  font-weight: 700;
 }
 
 .media-grid {
@@ -1319,7 +1299,7 @@ button {
   min-height: 38px;
   margin: 8px 0 0;
   color: #929eaf;
-  font-size: 10px;
+  font-size: 13px;
   line-height: 1.7;
 }
 
@@ -1329,7 +1309,7 @@ button {
   gap: 8px;
   margin-top: 14px;
   color: #a1adbd;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 750;
 }
 
@@ -1494,10 +1474,6 @@ button {
   to { opacity: 1; }
 }
 
-@keyframes loading-spin {
-  to { transform: rotate(360deg); }
-}
-
 @media (max-width: 1050px) {
   .site-header-inner {
     gap: 16px;
@@ -1622,8 +1598,9 @@ button {
   }
 
   .mobile-nav-group a {
+    min-height: 44px;
     color: #c3cbd7;
-    font-size: 11px;
+    font-size: 13px;
   }
 
   .mobile-nav-group a > span {
@@ -1736,7 +1713,7 @@ button {
   }
 
   .header-register-link {
-    min-height: 36px;
+    min-height: 42px;
     gap: 7px;
     padding-inline: 9px;
     font-size: 9px;
@@ -1757,7 +1734,7 @@ button {
   }
 
   .mobile-nav > summary {
-    min-height: 36px;
+    min-height: 42px;
     gap: 7px;
     padding-inline: 9px;
     font-size: 10px;
@@ -1941,7 +1918,7 @@ button {
   }
 
   .region-tile-count {
-    font-size: 8px;
+    font-size: 11px;
   }
 
   .showcase-toolbar {
@@ -1958,7 +1935,7 @@ button {
   .division-switch button {
     flex: 1 1 auto;
     padding-inline: 8px;
-    font-size: 8px;
+    font-size: 11px;
   }
 
   .school-carousel {
@@ -1992,7 +1969,7 @@ button {
   }
 
   .school-feature-kicker {
-    font-size: 7px;
+    font-size: 9px;
     letter-spacing: 0.08em;
   }
 
@@ -2005,13 +1982,8 @@ button {
     display: none;
   }
 
-  .showcase-loading,
   .showcase-empty {
     min-height: 220px;
-  }
-
-  .media-note {
-    font-size: 9px;
   }
 
   .media-grid {
@@ -2019,7 +1991,7 @@ button {
     gap: 10px;
   }
 
-  .media-card {
+  .media-card:has(.media-art) {
     display: grid;
     grid-template-columns: 39% 1fr;
   }
@@ -2062,12 +2034,12 @@ button {
 
   .media-card-copy p {
     min-height: 0;
-    font-size: 9px;
+    font-size: 12px;
   }
 
   .media-empty-label {
     margin-top: 10px;
-    font-size: 8px;
+    font-size: 10px;
   }
 
   .join-inner {
@@ -2097,20 +2069,13 @@ button {
 }
 
 @media (max-width: 380px) {
-  .site-brand-copy > span {
-    max-width: 112px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .header-register-link > span:first-child {
-    max-width: 49px;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .site-brand-copy > span,
+  .mobile-nav-word {
+    display: none;
   }
 
   .home-hero-title {
-    font-size: 47px;
+    font-size: 12.5vw;
   }
 }
 
@@ -2126,5 +2091,6 @@ button {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
   }
 }

@@ -1,6 +1,8 @@
 import Image from "next/image";
 import Link from "next/link";
-import HomeShowcase from "./home-showcase";
+import court from "../public/nhba-court-hero.png";
+import FilmRoom from "./film-room";
+import HomeLeague from "./home-league";
 
 const leagueFacts = [
   { value: "32", label: "Founding schools" },
@@ -9,36 +11,16 @@ const leagueFacts = [
   { value: "01", label: "National stage" },
 ];
 
-const mediaShelves = [
-  {
-    number: "01",
-    title: "League trailers",
-    description: "The season film room will open when NHBA releases its first trailer.",
-    tag: "TRAILERS",
-  },
-  {
-    number: "02",
-    title: "Game highlights",
-    description: "Verified game clips will be collected here as the season gets underway.",
-    tag: "HIGHLIGHTS",
-  },
-  {
-    number: "03",
-    title: "Player mixtapes",
-    description: "A place for the plays, personalities, and players shaping the league.",
-    tag: "PLAYER FILM",
-  },
-];
-
 export default function Home() {
   return (
     <main className="home-page">
       <section className="home-hero" aria-labelledby="hero-title">
         <Image
-          src="/nhba-court-hero.png"
+          src={court}
           alt=""
           fill
-          priority
+          preload
+          placeholder="blur"
           sizes="100vw"
           className="home-hero-image"
         />
@@ -73,7 +55,7 @@ export default function Home() {
             </div>
           </div>
 
-          <div className="hero-stamp" aria-label="NHBA, one nation, one game">
+          <div className="hero-stamp" aria-hidden="true">
             <span className="hero-stamp-top">NATIONAL</span>
             <span className="hero-stamp-name">NHBA</span>
             <span className="hero-stamp-rule" aria-hidden="true" />
@@ -103,103 +85,9 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="section-block league-center" id="league-center" aria-labelledby="league-center-title">
-        <div className="page-container">
-          <div className="section-heading-row">
-            <div>
-              <p className="eyebrow">The national picture</p>
-              <h2 className="section-title" id="league-center-title">League center</h2>
-              <p className="section-intro">
-                The place to find the next game, the latest result, and where every school stands.
-              </p>
-            </div>
-            <span className="season-chip"><span aria-hidden="true" /> Season information pending</span>
-          </div>
+      <HomeLeague />
 
-          <div className="league-center-grid">
-            <article className="league-panel matchup-panel">
-              <div className="league-panel-topline">
-                <span className="panel-icon" aria-hidden="true">VS</span>
-                <span className="panel-status">SCHEDULE</span>
-              </div>
-              <h3>Upcoming matchups</h3>
-              <p className="league-empty-copy">No games have been scheduled yet.</p>
-              <p className="league-empty-detail">Official matchups will appear here when the schedule is released.</p>
-              <Link className="text-link" href="/schedule">Open the schedule <span aria-hidden="true">↗</span></Link>
-            </article>
-
-            <article className="league-panel result-panel">
-              <div className="league-panel-topline">
-                <span className="panel-icon" aria-hidden="true">01</span>
-                <span className="panel-status">GAME RESULTS</span>
-              </div>
-              <h3>Latest results</h3>
-              <p className="league-empty-copy">No verified results are available yet.</p>
-              <p className="league-empty-detail">Only reviewed game results will be shown in the league center.</p>
-              <Link className="text-link" href="/schedule">View all games <span aria-hidden="true">↗</span></Link>
-            </article>
-
-            <article className="league-panel ranking-panel">
-              <div className="league-panel-topline">
-                <span className="panel-icon" aria-hidden="true">#</span>
-                <span className="panel-status">NATIONAL RANKINGS</span>
-              </div>
-              <h3>The race starts here</h3>
-              <p className="league-empty-copy">Official rankings have not been released.</p>
-              <p className="league-empty-detail">Rankings begin after verified games are played.</p>
-              <Link className="text-link" href="/rankings">Explore rankings <span aria-hidden="true">↗</span></Link>
-            </article>
-          </div>
-        </div>
-      </section>
-
-      <section className="section-block regions-section" id="schools" aria-labelledby="regions-title">
-        <div className="page-container">
-          <div className="section-heading-row region-heading-row">
-            <div>
-              <p className="eyebrow">Coast to coast</p>
-              <h2 className="section-title" id="regions-title">Four regions. One league.</h2>
-              <p className="section-intro">
-                Explore NHBA schools across the South, Midwest, Northeast, and West.
-              </p>
-            </div>
-            <Link className="button button-outline" href="/schools">Full school directory <span aria-hidden="true">↗</span></Link>
-          </div>
-          <HomeShowcase />
-        </div>
-      </section>
-
-      <section className="section-block media-section" aria-labelledby="media-title">
-        <div className="page-container">
-          <div className="section-heading-row">
-            <div>
-              <p className="eyebrow">Beyond the final buzzer</p>
-              <h2 className="section-title" id="media-title">The NHBA film room</h2>
-              <p className="section-intro">The people, plays, and moments that make this league.</p>
-            </div>
-            <span className="media-note">A new season of stories is ahead</span>
-          </div>
-
-          <div className="media-grid">
-            {mediaShelves.map((item) => (
-              <article className="media-card" key={item.number}>
-                <div className="media-art" aria-hidden="true">
-                  <span className="media-art-wordmark">NHBA</span>
-                  <span className="media-art-tag">{item.tag}</span>
-                  <span className="media-art-number">{item.number}</span>
-                  <span className="media-art-orbit" />
-                </div>
-                <div className="media-card-copy">
-                  <span className="media-card-index">{item.number} / MEDIA</span>
-                  <h3>{item.title}</h3>
-                  <p>{item.description}</p>
-                  <span className="media-empty-label"><span aria-hidden="true" /> No videos published yet</span>
-                </div>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
+      <FilmRoom />
 
       <section className="join-section" aria-labelledby="join-title">
         <div className="page-container join-inner">
