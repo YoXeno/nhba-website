@@ -1,0 +1,133 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+
+const navigationGroups = [
+  {
+    id: "league",
+    label: "The league",
+    links: [
+      { label: "Rankings", href: "/rankings", detail: "National and regional" },
+      { label: "Schools", href: "/schools", detail: "Meet the league" },
+      { label: "Players", href: "/players", detail: "Find your next teammate" },
+      { label: "Statistics", href: "/statistics", detail: "Official numbers" },
+    ],
+  },
+  {
+    id: "competition",
+    label: "Competition",
+    links: [
+      { label: "Schedule & scores", href: "/schedule", detail: "Games and results" },
+      { label: "Championships", href: "/championships", detail: "The road to nationals" },
+      { label: "Awards", href: "/awards", detail: "League recognition" },
+    ],
+  },
+  {
+    id: "portals",
+    label: "Portals",
+    links: [
+      { label: "Player portal", href: "/portal", detail: "Your NHBA account" },
+      { label: "Coach portal", href: "/coach/login", detail: "Team management" },
+      { label: "Staff portal", href: "/staff/login", detail: "League operations" },
+    ],
+  },
+];
+
+export default function SiteHeader() {
+  const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const desktopNavRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    function closeOnOutsidePointer(event: PointerEvent) {
+      if (event.target instanceof Node && !desktopNavRef.current?.contains(event.target)) {
+        setOpenMenu(null);
+      }
+    }
+
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape" && openMenu) {
+        setOpenMenu(null);
+        document.getElementById(`nav-trigger-${openMenu}`)?.focus();
+      }
+    }
+
+    document.addEventListener("pointerdown", closeOnOutsidePointer);
+    document.addEventListener("keydown", closeOnEscape);
+
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsidePointer);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [openMenu]);
+
+  return (
+    <header className="site-header">
+      <div className="site-header-inner">
+        <Link className="site-brand" href="/" aria-label="NHBA home, One Nation. One Game.">
+          <span className="site-brand-mark" aria-hidden="true"><span>N</span></span>
+          <span className="site-brand-copy">
+            <strong>NHBA</strong>
+            <span>One Nation. One Game.</span>
+          </span>
+        </Link>
+
+        <nav className="desktop-nav" aria-label="Main navigation" ref={desktopNavRef}>
+          <Link className="desktop-home-link" href="/">Home</Link>
+          {navigationGroups.map((group) => (
+            <div className={`nav-dropdown${openMenu === group.id ? " is-open" : ""}`} key={group.id}>
+              <button
+                className="nav-dropdown-trigger"
+                id={`nav-trigger-${group.id}`}
+                type="button"
+                aria-haspopup="true"
+                aria-expanded={openMenu === group.id}
+                aria-controls={`nav-menu-${group.id}`}
+                onClick={() => setOpenMenu((current) => current === group.id ? null : group.id)}
+              >
+                {group.label}<span className="nav-chevron" aria-hidden="true" />
+              </button>
+              <div
+                className="nav-dropdown-panel"
+                id={`nav-menu-${group.id}`}
+                aria-hidden={openMenu !== group.id}
+              >
+                <span className="dropdown-eyebrow">Explore NHBA</span>
+                {group.links.map((link) => (
+                  <Link href={link.href} key={link.href} onClick={() => setOpenMenu(null)}>
+                    <span>{link.label}</span>
+                    <small>{link.detail}</small>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          ))}
+        </nav>
+
+        <div className="site-header-actions">
+          <Link className="header-register-link" href="/register">
+            <span>Get involved</span><span aria-hidden="true">↗</span>
+          </Link>
+          <details className="mobile-nav">
+            <summary aria-label="Open navigation menu">
+              <span className="mobile-nav-word">Menu</span>
+              <span className="mobile-nav-icon" aria-hidden="true"><i /><i /></span>
+            </summary>
+            <div className="mobile-nav-panel">
+              <Link className="mobile-home-link" href="/">Home</Link>
+              {navigationGroups.map((group) => (
+                <div className="mobile-nav-group" key={group.label}>
+                  <span>{group.label}</span>
+                  {group.links.map((link) => (
+                    <Link href={link.href} key={link.href}>{link.label}<span aria-hidden="true">↗</span></Link>
+                  ))}
+                </div>
+              ))}
+              <Link className="mobile-register-link" href="/register">Player registration <span aria-hidden="true">↗</span></Link>
+            </div>
+          </details>
+        </div>
+      </div>
+    </header>
+  );
+}
