@@ -1,6 +1,5 @@
 import { createPublicKey, verify } from "node:crypto";
 import { NextResponse } from "next/server";
-import { schools } from "@/lib/schools";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 
@@ -32,6 +31,32 @@ function signatureIsValid(rawBody: string, signature: string | null, timestamp: 
     return verify(null, Buffer.from(`${timestamp}${rawBody}`), key, rawSignature);
   } catch {
     return false;
+  }
+}
+
+
+async function getActiveSchools(search = ""): Promise<string[]> {
+  try {
+    const admin = createAdminClient();
+    let query = admin
+      .from("schools")
+      .select("name")
+      .eq("is_active", true)
+      .order("name")
+      .limit(100);
+
+    if (search) query = query.ilike("name", `%${search}%`);
+
+    const { data, error } = await query;
+    if (error) {
+      console.error("DISCORD SCHOOL LOOKUP ERROR:", error);
+      return [];
+    }
+
+    return (data ?? []).map((school) => school.name);
+  } catch (error) {
+    console.error("DISCORD SCHOOL LOOKUP FAILED:", error);
+    return [];
   }
 }
 
@@ -102,8 +127,8 @@ export async function POST(request: Request) {
   if (interaction.type === 1) return NextResponse.json({ type: 1 });
   if (interaction.type === 4 && interaction.data?.name === "sign") {
     const search = interaction.data.options?.find((option) => option.focused)?.value?.toLowerCase() ?? "";
-    const choices = schools
-      .filter((school) => school.toLowerCase().includes(search))
+    const activeSchools = await getActiveSchools(search);
+    const choices = activeSchools
       .slice(0, 25)
       .map((school) => ({ name: school, value: school }));
     return NextResponse.json({ type: 8, data: { choices } });
@@ -123,9 +148,14 @@ export async function POST(request: Request) {
   if (
     !actorDiscordId || !/^\d{15,22}$/.test(actorDiscordId) ||
     !playerDiscordId || !/^\d{15,22}$/.test(playerDiscordId) ||
-    !school || !schools.includes(school as (typeof schools)[number])
+    !school
   ) {
     return reply("Choose a valid player and NHBA school.");
+  }
+
+  const activeSchools = await getActiveSchools();
+  if (!activeSchools.includes(school)) {
+    return reply("Choose an active school from the NHBA directory.");
   }
 
   const applicationId = process.env.DISCORD_APPLICATION_ID ?? interaction.application_id;

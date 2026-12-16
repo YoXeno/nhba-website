@@ -20,7 +20,7 @@ export const schools = [
   "Imhotep Institute Charter",
   "Windsor",
   "Andover",
-  "Fort Kent",
+  "Fort Kent Community High School",
   "Mt. Hope",
   "Bedford",
   "Centennial",
