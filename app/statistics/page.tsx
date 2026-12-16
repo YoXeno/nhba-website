@@ -1,8 +1,8 @@
-
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
+import { useState } from "react";
+import { ChoiceGroup, EmptyPanel, FieldSelect, LeaguePage } from "../league-ui";
 
 const playerCategories = [
   "Points",
@@ -27,181 +27,110 @@ const teamCategories = [
   "Strength of Schedule",
 ];
 
+const playerGuide = [
+  ["Scoring", "PTS · PPG", "Total points and points per game."],
+  ["Rebounding", "REB · ORB · DRB · RPG", "Total, offensive and defensive rebounds, plus rebounds per game."],
+  ["Playmaking", "AST · TO · AST/TO", "Assists, turnovers and the ratio of assists to turnovers."],
+  ["Shooting", "FG% · 3P% · FT%", "Shooting percentages for field goals, three-pointers and free throws."],
+  ["Defense", "STL · BLK · PF", "Steals, blocked shots and personal fouls."],
+  ["Plus / minus", "+/−", "The change in the team’s scoring margin while a player is on the court."],
+];
+
+const teamGuide = [
+  ["Record", "W · WIN%", "Games won and the percentage of games won."],
+  ["Team scoring", "PF · PA · PD", "Points for, points against and the difference between them."],
+  ["Team ratings", "Elo · SOS", "Elo measures relative team strength. Strength of schedule reflects the competition a team faces."],
+];
+
 export default function StatisticsPage() {
   const [view, setView] = useState("Players");
-  const [category, setCategory] = useState("Points");
-  const [region, setRegion] = useState("All Regions");
-  const [division, setDivision] = useState("All Divisions");
+  const [category, setCategory] = useState(playerCategories[0]);
+  const [region, setRegion] = useState("All regions");
+  const [division, setDivision] = useState("All divisions");
 
-  const categories =
-    view === "Players" ? playerCategories : teamCategories;
+  const players = view === "Players";
+  const categories = players ? playerCategories : teamCategories;
+  const guide = players ? playerGuide : teamGuide;
+
+  function selectView(nextView: string) {
+    if (nextView === view) return;
+    setView(nextView);
+    setCategory(nextView === "Players" ? playerCategories[0] : teamCategories[0]);
+  }
 
   return (
-    <main className="min-h-screen bg-[#080d18] text-white">
-      <div className="mx-auto max-w-7xl px-6 py-12">
-        <Link href="/" className="text-sm text-gray-400 hover:text-white">
-          ← Back to Home
-        </Link>
+    <LeaguePage
+      eyebrow="NHBA performance"
+      title="Statistics"
+      description="Compare players and teams by category, region and division using verified game statistics."
+    >
+      <section aria-labelledby="leaders-heading">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
+          <h2 className="league-heading" id="leaders-heading">
+            {players ? "Player" : "Team"} leaderboard
+          </h2>
+          <ChoiceGroup
+            label="Leaderboard"
+            options={["Players", "Teams"]}
+            value={view}
+            onChange={selectView}
+          />
+        </div>
+        <div className="league-controls mb-5">
+          <FieldSelect label="Category" options={categories} value={category} onChange={setCategory} />
+          <FieldSelect
+            label="Region"
+            options={["All regions", "South", "Midwest", "Northeast", "West"]}
+            value={region}
+            onChange={setRegion}
+          />
+          <FieldSelect
+            label="Division"
+            options={["All divisions", "Division I", "Division II"]}
+            value={division}
+            onChange={setDivision}
+          />
+        </div>
+        <EmptyPanel title={`No verified ${players ? "player" : "team"} statistics available`}>
+          <span className="mb-2 block font-semibold text-slate-300">
+            {category} · {region} · {division}
+          </span>
+          Leaderboards will appear here once NHBA publishes approved game statistics.
+        </EmptyPanel>
+      </section>
 
-        <section className="mt-10">
-          <p className="text-sm font-bold uppercase tracking-[0.3em] text-red-500">
-            NHBA Data Center
-          </p>
-          <h1 className="mt-3 text-4xl font-black tracking-tight md:text-6xl">
-            STATISTICS
-          </h1>
-          <p className="mt-4 max-w-2xl text-gray-400">
-            Explore player performances, team production, shooting efficiency,
-            and official league records.
-          </p>
-        </section>
-
-        <section className="mt-10 grid gap-4 sm:grid-cols-3">
-          {[
-            ["Player Records", "Pending"],
-            ["Team Records", "Pending"],
-            ["Official Games", "0"],
-          ].map(([label, value]) => (
-            <div
-              key={label}
-              className="rounded-xl border border-white/10 bg-[#111a2b] p-6"
-            >
-              <p className="text-sm text-gray-400">{label}</p>
-              <p className="mt-2 text-3xl font-black">{value}</p>
+      <section aria-labelledby="stat-guide">
+        <div className="mb-5 flex flex-wrap items-baseline justify-between gap-x-4">
+          <h2 className="league-heading" id="stat-guide">
+            {players ? "Player" : "Team"} stat guide
+          </h2>
+          <Link className="text-link" href={players ? "/players" : "/rankings"}>
+            {players ? "Player directory" : "School rankings"} <span aria-hidden="true">↗</span>
+          </Link>
+        </div>
+        <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {guide.map(([title, terms, description]) => (
+            <div className="league-block" key={title}>
+              <dt>
+                <span className="eyebrow">{terms}</span>
+                <span className="mt-2 block text-lg font-bold tracking-tight">{title}</span>
+              </dt>
+              <dd className="league-copy">{description}</dd>
             </div>
           ))}
-        </section>
+        </dl>
+      </section>
 
-        <section className="mt-10 rounded-xl border border-white/10 bg-[#111a2b] p-5">
-          <div className="flex flex-wrap gap-3">
-            {["Players", "Teams"].map((item) => (
-              <button
-                key={item}
-                onClick={() => {
-                  setView(item);
-                  setCategory(item === "Players" ? "Points" : "Wins");
-                }}
-                className={`rounded-lg px-6 py-3 text-sm font-bold transition ${
-                  view === item
-                    ? "bg-red-600 text-white"
-                    : "bg-white/5 text-gray-400 hover:bg-white/10"
-                }`}
-              >
-                {item}
-              </button>
-            ))}
-          </div>
-
-          <div className="mt-6 grid gap-4 md:grid-cols-3">
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="rounded-lg border border-white/10 bg-[#080d18] px-4 py-3 text-sm outline-none"
-            >
-              {categories.map((item) => (
-                <option key={item}>{item}</option>
-              ))}
-            </select>
-
-            <select
-              value={region}
-              onChange={(e) => setRegion(e.target.value)}
-              className="rounded-lg border border-white/10 bg-[#080d18] px-4 py-3 text-sm outline-none"
-            >
-              {[
-                "All Regions",
-                "South",
-                "West",
-                "Midwest",
-                "Northeast",
-              ].map((item) => (
-                <option key={item}>{item}</option>
-              ))}
-            </select>
-
-            <select
-              value={division}
-              onChange={(e) => setDivision(e.target.value)}
-              className="rounded-lg border border-white/10 bg-[#080d18] px-4 py-3 text-sm outline-none"
-            >
-              {[
-                "All Divisions",
-                "Division I",
-                "Division II",
-              ].map((item) => (
-                <option key={item}>{item}</option>
-              ))}
-            </select>
-          </div>
-        </section>
-
-        <section className="mt-8 overflow-hidden rounded-xl border border-white/10 bg-[#111a2b]">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 p-5">
-            <div>
-              <h2 className="text-xl font-bold">
-                {view} Leaderboard
-              </h2>
-              <p className="mt-1 text-sm text-gray-400">
-                {category} • {region} • {division}
-              </p>
-            </div>
-            <span className="rounded-full bg-yellow-500/10 px-3 py-1 text-xs font-bold text-yellow-400">
-              PRESEASON
-            </span>
-          </div>
-
-          <div className="p-10 text-center md:p-16">
-            <div className="text-4xl">📊</div>
-            <h3 className="mt-5 text-xl font-bold">
-              No Official Statistics Available
-            </h3>
-            <p className="mx-auto mt-3 max-w-lg text-sm leading-6 text-gray-400">
-              Leaderboards will populate after games are completed,
-              submitted, and approved by NHBA administrators. Only verified
-              statistics will appear in official records.
-            </p>
-          </div>
-        </section>
-
-        <section className="mt-10">
-          <h2 className="text-xl font-bold">Statistical Categories</h2>
-          <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {[
-              ["Scoring", "PTS • PPG"],
-              ["Rebounding", "REB • ORB • DRB • RPG"],
-              ["Playmaking", "AST • TO • AST/TO"],
-              ["Shooting", "FG% • 3P% • FT%"],
-              ["Defense", "STL • BLK • PF"],
-              ["Efficiency", "Plus / Minus"],
-              ["Team Production", "PF • PA • PD"],
-              ["Team Ratings", "Elo • SOS • Rankings"],
-            ].map(([title, description]) => (
-              <div
-                key={title}
-                className="rounded-xl border border-white/10 bg-[#111a2b] p-5"
-              >
-                <h3 className="font-bold">{title}</h3>
-                <p className="mt-2 text-sm text-gray-400">{description}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="mt-10 rounded-xl border border-white/10 bg-[#111a2b] p-6">
-          <p className="text-sm font-bold uppercase tracking-widest text-red-500">
-            Official Data Policy
-          </p>
-          <h2 className="mt-3 text-xl font-bold">
-            Verified Games. Official Numbers.
-          </h2>
-          <p className="mt-3 max-w-3xl text-sm leading-6 text-gray-400">
-            Player statistics are calculated from Practical Basketball game
-            exports. Coaches submit game data, administrators review and
-            approve submissions, and only approved records contribute to
-            official league statistics.
-          </p>
-        </section>
-      </div>
-    </main>
+      <section className="border-t border-white/15 pt-6" aria-labelledby="verification-heading">
+        <h2 className="league-heading" id="verification-heading">How stats become official</h2>
+        <p className="league-copy max-w-2xl">
+          Coaches submit game exports from Practical Basketball. NHBA reviews the box scores
+          and counts only approved games toward league records.
+        </p>
+        <Link className="text-link" href="/schedule#results">
+          View game results <span aria-hidden="true">↗</span>
+        </Link>
+      </section>
+    </LeaguePage>
   );
 }

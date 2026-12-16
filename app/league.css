@@ -1,0 +1,202 @@
+/* Public league routes share the homepage court, type and lighting. */
+.league-banner {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-bottom: 1px solid #ffffff1c;
+  background: var(--navy-deep);
+}
+
+.league-banner img {
+  z-index: -2;
+  object-fit: cover;
+  object-position: 69% 23%;
+  animation: hero-arrive 900ms ease-out both;
+}
+
+.league-banner::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(90deg, #070c16 4%, #080d18ed 33%, #080d185e 73%, #080d1826),
+    linear-gradient(0deg, #080d18d9, transparent 66%);
+}
+
+.league-banner .page-container {
+  padding-block: clamp(32px, 4vw, 62px) clamp(38px, 4.4vw, 74px);
+}
+
+.league-kicker {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-weight: 700;
+  font-size: 13px;
+  color: #d0d7e3;
+}
+
+.league-kicker a {
+  padding-block: 10px;
+  white-space: nowrap;
+}
+
+.league-kicker a:hover { color: white; }
+
+.league-kicker .eyebrow {
+  border-left: 1px solid #ffffff40;
+  padding-left: 16px;
+}
+
+.league-banner h1 {
+  margin: 12px 0;
+  max-width: 17ch;
+  font-size: clamp(30px, min(6vw, 9.5vh), 80px);
+  font-weight: 950;
+  line-height: .98;
+  letter-spacing: -.075em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.league-banner p {
+  max-width: 57ch;
+  color: #c0c7d1;
+  font-size: clamp(14px, 1.1vw, 16px);
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+
+.league-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(20px, 2.3vw, 34px);
+  padding-block: clamp(24px, 3vw, 42px) clamp(60px, 8vw, 100px);
+}
+
+.league-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px;
+}
+
+.league-field {
+  flex: 1 1 180px;
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.league-field > span {
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: #b6c0d1;
+}
+
+.league-field :is(input, select),
+.league-choices {
+  min-width: 0;
+  min-height: 50px;
+  background: #101a2b;
+  color: #f7f8fb;
+  border: 1px solid #ffffff26;
+  border-radius: 8px;
+}
+
+.league-field :is(input, select) {
+  width: 100%;
+  padding: 0 14px;
+  font-size: 14px;
+}
+
+.league-field input::placeholder { color: #98a6bd; }
+
+.league-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+}
+
+.league-choices button {
+  flex: 1 0 auto;
+  min-height: 40px;
+  border-radius: 5px;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 750;
+  color: #bac5d6;
+  transition: color 160ms, background 160ms;
+}
+
+.league-page :is(button, select) { cursor: pointer; }
+.league-choices button:hover { color: white; background: #ffffff0d; }
+.league-choices button[aria-pressed="true"] { background: #cc243a; color: white; }
+
+.league-block,
+.league-empty {
+  background: linear-gradient(135deg, #131f32, #0e1625);
+  border: 1px solid #ffffff1f;
+  border-radius: 10px;
+  padding: clamp(18px, 2.2vw, 32px);
+}
+
+.league-heading {
+  font-size: clamp(23px, 2vw, 31px);
+  font-weight: 850;
+  line-height: 1.1;
+  letter-spacing: -.045em;
+}
+
+.league-copy {
+  color: #adb9cb;
+  line-height: 1.7;
+  font-size: 14px;
+}
+
+.league-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(235px, 100%), 1fr));
+  gap: 14px;
+}
+
+.league-empty {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  padding-block: clamp(32px, 4vw, 60px);
+  border-style: dashed;
+  background: radial-gradient(ellipse at top, #1b2a42aa, transparent 80%), #0a111c;
+}
+
+.league-empty > svg {
+  transform: rotate(-28deg);
+  color: #ff7887;
+  margin-bottom: 16px;
+}
+
+.league-empty strong {
+  font-size: clamp(18px, 2vw, 23px);
+  font-weight: 800;
+  letter-spacing: -.035em;
+}
+
+.league-empty .league-copy { max-width: 58ch; margin-top: 6px; }
+.league-empty a:not(.button) { color: #ff8492; text-decoration: underline; text-underline-offset: 3px; }
+
+@media (max-width: 700px) {
+  .league-banner::before {
+    background: linear-gradient(90deg, #070c16ed, #080d185e), linear-gradient(0deg, #080d18f5, transparent);
+  }
+
+  .league-banner h1 { font-size: clamp(30px, 9vw, 52px); }
+  .league-choices { width: 100%; }
+  .league-choices button { font-size: 12px; padding-inline: 10px; }
+  .league-field { flex-basis: 135px; }
+  .league-field :is(input, select) { font-size: 16px; padding-inline: 9px; }
+  .league-controls { gap: 12px; }
+}
