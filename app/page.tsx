@@ -211,7 +211,8 @@ export default function Home() {
           <div className="join-actions">
             <Link className="button button-primary" href="/register">Player registration <span aria-hidden="true">↗</span></Link>
             <Link className="button button-outline" href="/portal">Open player portal <span aria-hidden="true">↗</span></Link>
-            <Link className="join-staff-link" href="/staff/login">Staff & coach portals <span aria-hidden="true">↗</span></Link>
+            <Link className="join-staff-link" href="/coach/login">Coach portal <span aria-hidden="true">↗</span></Link>
+            <Link className="join-staff-link" href="/staff/login">Staff portal <span aria-hidden="true">↗</span></Link>
           </div>
         </div>
       </section>
