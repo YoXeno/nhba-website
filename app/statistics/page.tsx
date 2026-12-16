@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ChoiceGroup, EmptyPanel, FieldSelect, LeaguePage } from "../league-ui";
+import { unpublished } from "../league-data/feed";
+import { Statistics } from "../league-data/tables";
 
 const playerCategories = [
   "Points",
@@ -91,12 +93,19 @@ export default function StatisticsPage() {
             onChange={setDivision}
           />
         </div>
-        <EmptyPanel title={`No verified ${players ? "player" : "team"} statistics available`}>
-          <span className="mb-2 block font-semibold text-slate-300">
-            {category} · {region} · {division}
-          </span>
-          Leaderboards will appear here once NHBA publishes approved game statistics.
-        </EmptyPanel>
+        <Statistics
+          feed={unpublished}
+          subject={players ? "Player" : "Team"}
+          category={category}
+          pending={
+            <EmptyPanel title={`No verified ${players ? "player" : "team"} statistics available`}>
+              <span className="mb-2 block font-semibold text-slate-300">
+                {category} · {region} · {division}
+              </span>
+              Leaderboards will appear here once NHBA publishes approved game statistics.
+            </EmptyPanel>
+          }
+        />
       </section>
 
       <section aria-labelledby="stat-guide">

@@ -1,4 +1,6 @@
 import { LeaguePage } from "../league-ui";
+import { unpublished } from "../league-data/feed";
+import { Rankings } from "../league-data/tables";
 import SchoolBrowser from "../schools/school-browser";
 
 export const metadata = { title: "Rankings | NHBA" };
@@ -10,7 +12,7 @@ export default function RankingsPage() {
       title="Rankings"
       description="Official rankings are pending. Browse the active schools by region and division."
     >
-      <SchoolBrowser rankings />
+      <Rankings feed={unpublished} pending={<SchoolBrowser rankings />} />
       <section className="league-block">
         <h2 className="league-heading">How rankings work</h2>
         <div className="mt-6 grid gap-6 sm:grid-cols-2">

@@ -1,10 +1,21 @@
 "use client";
 
 import Link from "next/link";
+import { unpublished, type Feed } from "./league-data/feed";
+import { Schedule, Scores, type Matchup, type VerifiedScore } from "./league-data/games";
+import { Rankings, type Ranking } from "./league-data/tables";
 import HomeShowcase from "./home-showcase";
 import { useSchools } from "./schools/use-schools";
 
-export default function HomeLeague() {
+type HomeLeagueProps = {
+  upcoming?: Feed<Matchup>;
+  results?: Feed<VerifiedScore>;
+  rankings?: Feed<Ranking>;
+};
+
+export default function HomeLeague({
+  upcoming = unpublished, results = unpublished, rankings = unpublished,
+}: HomeLeagueProps) {
   const directory = useSchools();
   const schoolCount = directory.schools.length;
 
@@ -20,7 +31,9 @@ export default function HomeLeague() {
                 The place to find the next game, the latest result, and where every school stands.
               </p>
             </div>
-            <span className="season-chip"><span aria-hidden="true" /> Season information pending</span>
+            {[upcoming, results, rankings].every((feed) => feed.status === "unpublished") && (
+              <span className="season-chip"><span aria-hidden="true" /> Season information pending</span>
+            )}
           </div>
 
           <div className="league-center-grid">
@@ -30,8 +43,12 @@ export default function HomeLeague() {
                 <span className="panel-status">SCHEDULE</span>
               </div>
               <h3>Upcoming matchups</h3>
-              <p className="league-empty-copy">Schedule pending publication.</p>
-              <p className="league-empty-detail">Explore regular season rounds and how coaches confirm tipoff times.</p>
+              <Schedule feed={upcoming} pending={
+                <>
+                  <p className="league-empty-copy">Schedule pending publication.</p>
+                  <p className="league-empty-detail">Explore regular season rounds and how coaches confirm tipoff times.</p>
+                </>
+              } />
               <Link className="text-link" href="/schedule">Open the schedule <span aria-hidden="true">↗</span></Link>
             </article>
 
@@ -41,8 +58,12 @@ export default function HomeLeague() {
                 <span className="panel-status">GAME RESULTS</span>
               </div>
               <h3>Latest results</h3>
-              <p className="league-empty-copy">No verified scores available here yet.</p>
-              <p className="league-empty-detail">NHBA reviews each box score before the result counts toward team records.</p>
+              <Scores feed={results} pending={
+                <>
+                  <p className="league-empty-copy">No verified scores available here yet.</p>
+                  <p className="league-empty-detail">NHBA reviews each box score before the result counts toward team records.</p>
+                </>
+              } />
               <Link className="text-link" href="/schedule#results">View results <span aria-hidden="true">↗</span></Link>
             </article>
 
@@ -52,12 +73,16 @@ export default function HomeLeague() {
                 <span className="panel-status">NATIONAL RANKINGS</span>
               </div>
               <h3>National rankings</h3>
-              <p className="league-empty-copy">Official rankings pending.</p>
-              <p className="league-empty-detail">
-                {directory.status === "ready" && schoolCount > 0
-                  ? `Browse ${schoolCount} active ${schoolCount === 1 ? "school" : "schools"} across both divisions before the first rankings release.`
-                  : "Browse the national field by region and division."}
-              </p>
+              <Rankings feed={rankings} compact pending={
+                <>
+                  <p className="league-empty-copy">Official rankings pending.</p>
+                  <p className="league-empty-detail">
+                    {directory.status === "ready" && schoolCount > 0
+                      ? `Browse ${schoolCount} active ${schoolCount === 1 ? "school" : "schools"} across both divisions before the first rankings release.`
+                      : "Browse the national field by region and division."}
+                  </p>
+                </>
+              } />
               <Link className="text-link" href="/rankings">Explore rankings <span aria-hidden="true">↗</span></Link>
             </article>
           </div>

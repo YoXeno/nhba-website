@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./league-data/feed.css";
 
 :root {
   --background: #080d18;
