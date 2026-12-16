@@ -1,0 +1,64 @@
+// Run against a local Next server. No cookies, redirect following or response body logging.
+const port = Number(process.argv[2] ?? "3000");
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  throw new Error("Provide a valid local port.");
+}
+const origin = `http://127.0.0.1:${port}`;
+const emptyPost = { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" };
+
+async function check(path, expected, options = {}, verify = () => true) {
+  const label = `${options.method ?? "GET"} ${path}`;
+  try {
+    const response = await fetch(origin + path, {
+      ...options,
+      redirect: "manual",
+      signal: AbortSignal.timeout(20000),
+    });
+    if (response.status !== expected || !(await verify(response))) {
+      console.error(`FAIL ${label} (HTTP ${response.status}, expected ${expected} and a valid response)`);
+      process.exitCode = 1;
+      return;
+    }
+    console.log(`PASS ${label} (HTTP ${response.status})`);
+  } catch {
+    console.error(`FAIL ${label} (request failed or unreadable response)`);
+    process.exitCode = 1;
+  }
+}
+
+function redirectedTo(pathname, parameter, expected) {
+  return (response) => {
+    const location = response.headers.get("location");
+    if (!location) return false;
+    const url = new URL(location, origin);
+    return url.pathname === pathname && (!parameter || url.searchParams.get(parameter) === expected);
+  };
+}
+
+await check("/api/schools", 200, {}, async (response) => {
+  const { schools } = await response.json();
+  if (!Array.isArray(schools)) return false;
+  console.log(`Directory returned ${schools.length} active schools`);
+  return new Set(schools.map((school) => school.slug)).size === schools.length &&
+    schools.every((school) => ["id", "name", "region", "division", "slug"].every(
+      (field) => typeof school[field] === "string" && school[field].trim().length > 0,
+    ));
+});
+await check("/api/account/status", 200, {}, async (response) => {
+  const account = await response.json();
+  return response.headers.get("cache-control")?.includes("no-store") &&
+    account.signedIn === false && account.verified === false && account.roleSynced === false;
+});
+await check("/api/staff/management", 403);
+await check("/api/staff/management", 403, emptyPost);
+await check("/api/player-applications", 400, emptyPost);
+await check("/api/discord/interactions", 401, emptyPost);
+await check("/api/discord/verify", 403, emptyPost);
+await check("/api/auth/discord", 307, {}, (response) =>
+  redirectedTo("/auth/v1/authorize", "provider", "discord")(response) &&
+  new URL(response.headers.get("location")).searchParams.has("code_challenge") &&
+  response.headers.has("set-cookie")
+);
+await check("/auth/callback", 307, {}, redirectedTo("/register", "account_error", "discord"));
+await check("/api/roblox", 307, {}, redirectedTo("/api/auth/discord"));
+await check("/api/roblox/callback", 307, {}, redirectedTo("/register", "roblox_result", "state_error"));

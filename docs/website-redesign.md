@@ -1,5 +1,9 @@
 # NHBA website redesign
 
+This document records the original Phase 1 handoff. The coach and staff links
+were separated before merge. See [Live frontend integration](live-frontend-integration.md)
+for the current public data sources and verification steps.
+
 The integration branch `codex/website-redesign` includes the original redesign
 commit `5f3e964` from [PR #2](https://github.com/YoXeno/nhba-website/pull/2).
 Both PRs contain the same frontend changes. Use the integration PR for review
