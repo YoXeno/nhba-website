@@ -179,4 +179,46 @@ test("suspended-player FFL requires a separate ruling and the winning coach's me
   assert.deepEqual(r.result,{home:30,away:0,mercy:true,lines:[],kind:"ffl"});
   const {rows:[elo]}=await db.query("select home_change::int h,away_change::int a from elo_history where game_id=$1",[game.id]);
   assert.deepEqual(elo,{h:50,a:-50});
+  assert.equal((await db.query("select remaining from suspension_balance")).rows[0].remaining,2);
+});
+
+test("two heads schedule, freeze eligibility, submit, receive a rejection and resubmit for independent review",async t=>{
+  const db=await database(); t.after(()=>db.close()); await fixture(db,16);
+  const row=async(q,args=[]) => (await db.query(q,args)).rows[0];
+  await row("select start_competition($1,md5('1')::uuid,1)",[leader]);
+  const g=await row("select g.*,h.name h,a.name a from competition_games g join schools h on h.id=g.home join schools a on a.id=g.away where week=1 limit 1");
+  await mapHeads(db,[[2,g.h],[3,g.a]]);
+  await db.exec("reset role");
+  await row("insert into team_signings(player_auth_user_id,school,signed_by_discord_id) select md5(n::text)::uuid,case when n<=9 then $1 else $2 end,'1000000000000002' from generate_series(4,15) n",[g.h,g.a]);
+  await db.exec("set role service_role");
+  const act=async(n,action,v,data={},reason=null,files=null)=>(await row(
+    "select result_command($1,md5($2)::uuid,$3,$4,$5,$6,$7,$8,$9) r",
+    [n===1?leader:head(n),String(n),g.id,action,v,JSON.stringify([action,v,data,reason]),reason,data,files])).r;
+  await act(2,"propose",0,{tipoff:new Date(Date.now()+60000).toISOString()});
+  await assert.rejects(act(2,"confirm",1),{code:"42501"});
+  await act(3,"confirm",1);
+  await row("update competition_games set tipoff=now() where id=$1",[g.id]);
+  await act(3,"start",2);
+  const snapshot=await act(2,"context",3);
+  assert.equal(snapshot.roster.length,12);
+  await db.exec("reset role; insert into player_suspensions(player,games,issued_by,evidence) select player_slug,1,md5('1')::uuid,'after tipoff' from player_identities where roblox_user_id='4'; set role service_role");
+  const submit=async(v,h)=>{
+    const files=[JSON.stringify(segment(snapshot,h,40))];
+    return act(2,"submit",v,combineExports(files,snapshot),null,files);
+  };
+  assert.equal((await submit(3,51)).state,"pending");
+  await assert.rejects(act(2,"reject",4,{},"bad"),{code:"42501"});
+  await assert.rejects(act(1,"reject",4),{code:"22023"});
+  assert.equal((await act(1,"reject",4,{},"Check final quarter")).state,"rejected");
+  await assert.rejects(act(1,"verify",5));
+  await assert.rejects(submit(5,51),{code:"23505"});
+  assert.deepEqual((await act(3,"context",5)).roster,snapshot.roster);
+  assert.equal((await submit(5,52)).state,"pending");
+  await assert.rejects(submit(5,53),{code:"40001"});
+  await act(1,"verify",6);
+  const saved=await row("select result,rejection_note from competition_games where id=$1",[g.id]);
+  assert.equal(saved.result.home,52);
+  assert.equal(saved.rejection_note,null);
+  assert.equal((await row("select reason from game_events where game_id=$1 and action='reject'",[g.id])).reason,"Check final quarter");
+  assert.equal((await row("select remaining from suspension_balance")).remaining,1);
 });
