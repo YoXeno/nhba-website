@@ -4,13 +4,14 @@ import { useCallback, useEffect, useState } from "react";
 import { BoxScore, type Report } from "../league-data/box-score";
 
 type Side = "home" | "away";
+type Timing = { quarterSeconds:number; segments:number[] };
 type Preview = Report & { quarters: number; complete: boolean; review: boolean; violations: Side[] };
 type Team = { name: string; slug: string };
 type Game = {
   id: string; week: number; stage: string; state: keyof typeof labels; version: number;
   home: Team; away: Team; side: Side; proposedBy: Side | null; tipoff: string | null;
   canStart: boolean; report: Report | null;
-  rejection: string | null; complete: boolean; review: boolean; quarters: number;
+  rejection: string | null; duration?:number; segmentQuarters?:number[]; complete: boolean; review: boolean; quarters: number;
   violations: Side[]; choice: "ffl" | "replay" | null;
 };
 type Schedule = { school: string | null; season: number | null; games: Game[] };
@@ -37,7 +38,8 @@ async function results<T>(body: Record<string, unknown>, signal?: AbortSignal): 
 function GameDetail({ game, refresh, staff }: { game: Game; refresh: () => void; staff: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [draft, setDraft] = useState<{ files: string[]; preview: Preview } | null>(null);
+  const [native,setNative] = useState<{name:string; text:string}[]>([]);
+  const [draft, setDraft] = useState<{ files: string[]; timing?: Timing; preview: Preview } | null>(null);
   const target = { game: game.id, version: game.version };
   const preview = draft?.preview;
   const [reason,setReason] = useState("");
@@ -88,20 +90,28 @@ function GameDetail({ game, refresh, staff }: { game: Game; refresh: () => void;
     }
   }
 
+  async function checkFiles(files:string[],timing?:Timing) {
+    const preview = await results<Preview>({ ...target, action: staff ? "previewCorrection" : "preview", exports:files, timing });
+    setDraft({ files, timing, preview });
+  }
+
   function load(files: File[]) {
     setDraft(null);
+    setNative([]);
     void run(async () => {
       if (!files.length || files.length > 4 || files.some(f => f.size > 65536)) {
         throw new Error("Choose one to four JSON files, up to 64 KiB each.");
       }
       const segments = await Promise.all(files.map(async f => {
         const text = await f.text();
-        try { return { text, first: JSON.parse(text)?.FirstQuarter }; }
+        try { return { text, name:f.name, first: JSON.parse(text)?.FirstQuarter }; }
         catch { throw new Error(f.name + " is not valid JSON."); }
       }));
-      const originals = segments.sort((a,b) => a.first - b.first).map(s => s.text);
-      const preview = await results<Preview>({ ...target, action: staff ? "previewCorrection" : "preview", exports: originals });
-      setDraft({ files: originals, preview });
+      if (segments.every(s=>s.first === undefined)) {
+        setNative(segments);
+        return;
+      }
+      await checkFiles(segments.sort((a,b) => a.first - b.first).map(s => s.text));
     });
   }
 
@@ -133,6 +143,8 @@ function GameDetail({ game, refresh, staff }: { game: Game; refresh: () => void;
     {game.rejection && <p className="text-amber-200">Returned to coaches · {game.rejection}</p>}
     {game.report && <BoxScore game={game} report={game.report} />}
     {pending && <>
+      {game.duration && <p>{game.quarters} quarters · {game.duration} seconds per quarter
+        {game.segmentQuarters && " · Reported quarters by file " + game.segmentQuarters.join(" + ")}</p>}
       <p>Awaiting staff review. This report does not count toward official stats, standings or Elo.</p>
       {!game.complete && <p>Incomplete or tied game. Check all segments.</p>}
       {game.review && <p>Suspended player with an all-zero line. Participation requires evidence.</p>}
@@ -174,11 +186,28 @@ function GameDetail({ game, refresh, staff }: { game: Game; refresh: () => void;
     </>}
     {((!staff && ["playing","rejected"].includes(game.state)) || canEdit) && <>
       {staff && <h4 className="font-bold">Upload a correction</h4>}
-      <p className="text-sm text-slate-300">Upload 1–4 Practical Basketball JSON segments in NHBA format, starting with quarter one.
-        Use Home <strong>{game.home.slug}</strong> and Away <strong>{game.away.slug}</strong>. Scores must match player totals.</p>
+      <p className="text-sm text-slate-300">Upload 1–4 Practical Basketball JSON files in game order, starting with quarter one.
+        Home <strong>{game.home.name}</strong> · Away <strong>{game.away.name}</strong>. Check both teams and the calculated score before submission.</p>
       <input aria-label="Game JSON exports" type="file" multiple accept=".json,application/json" disabled={busy}
         className={input} onChange={e => load(Array.from(e.target.files ?? []))} />
     </>}
+    {!!native.length && <form className="space-y-3" onChange={()=>setDraft(null)} onSubmit={e=>{
+      e.preventDefault();
+      const data = new FormData(e.currentTarget);
+      const timing = { quarterSeconds:Number(data.get("seconds")), segments:native.map((_,i)=>Number(data.get("file"+i))) };
+      void run(()=>checkFiles(native.map(s=>s.text),timing));
+    }}>
+      <fieldset className="space-y-3" disabled={busy}>
+        <legend>Confirm game timing missing from the export</legend>
+        <label className="block">Seconds per quarter<input type="number" required min={1} max={3600} name="seconds" className={input} /></label>
+        {native.map((file,i)=><label className="block" key={i}>
+          File {i+1} · {file.name} · Quarters played in this file
+          <input type="number" required name={"file"+i} min={1} max={4} className={input} />
+        </label>)}
+        {native.length>1 && <p>Check the file order. Use consecutive segments only. Cumulative exports would count earlier stats twice.</p>}
+        <button className={button}>Preview box score</button>
+      </fieldset>
+    </form>}
     {draft && preview && <>
       <h3 className="text-lg font-bold">Final score preview · {preview.quarters} quarters</h3>
       <BoxScore game={game} report={preview} />
@@ -187,7 +216,7 @@ function GameDetail({ game, refresh, staff }: { game: Game; refresh: () => void;
       {preview.violations.map(side => <p className="text-amber-200" key={side}>{game[side].name} has suspended player activity. Staff must resolve it.</p>)}
       <p className="text-sm">Only staff can correct or approve a submitted result. Approval is required for official stats, standings and Elo.</p>
       <button disabled={busy} className={button} onClick={() => {
-        if (staff) return rule("correct",{ exports:draft.files });
+        if (staff) return rule("correct",{ exports:draft.files, timing:draft.timing });
         if (window.confirm("Submit " + game.home.name + " " + preview.home + " – " + preview.away + " " + game.away.name + " for staff review?")) {
           send("submit", { exports: draft.files });
         }
