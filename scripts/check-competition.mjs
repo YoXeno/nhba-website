@@ -1,0 +1,174 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { database, fixture } from "./test-database.mjs";
+import { combineExports, fields } from "../lib/results/box-score.ts";
+
+const line = (id,points,plus=0) => ({
+  RobloxUserId: String(id), ...Object.fromEntries(fields.map(k=>[k,0])),
+  FreeThrowsMade:points,FreeThrowsAttempted:points,PlusMinus:plus,
+});
+
+function segment(game,h,a,first=1,count=4) {
+  const team = (side,score) => ({
+    School:game[side],Score:score,
+    Players:game.roster.filter(p=>p.side===side).map((p,i)=>line(p.roblox,i ? 0 : score)),
+  });
+  return {FirstQuarter:first,QuartersPlayed:count,QuarterSeconds:360,Home:team("home",h),Away:team("away",a)};
+}
+
+test("interruptions, duplicate segments, shooting checks and historical eligibility",() => {
+  const game = {home:"h",away:"a",roster:[{player:"p",username:"p",roblox:"1",side:"home",suspensions:[]},
+    {player:"q",username:"q",roblox:"2",side:"away",suspensions:[]},
+    {player:"r",username:"r",roblox:"3",side:"away",suspensions:["held"]}]};
+  const combine = (...segments) => combineExports(segments.map(s=>JSON.stringify(s)),game);
+  const early = segment(game,10,9,1,1);
+  const late = segment(game,20,7,2,3);
+  assert.equal(combine(early).complete,false);
+  assert.equal(combine(early,late).home,30);
+  assert.equal(combine(early,late).lines[0].FreeThrowsMade,30);
+  assert.equal(combine(early,late).review,true);
+  assert.deepEqual(combine(early,late).violations,[]);
+  late.Away.Players[1].PlusMinus=-1;
+  assert.deepEqual(combine(early,late).violations,["away"]);
+  assert.throws(()=>combine(early,{...early,FirstQuarter:2}),/Repeated/);
+  assert.throws(()=>combine(early,{...late,QuarterSeconds:300}),/duration/);
+  assert.throws(()=>combine(early,{...late,FirstQuarter:3}),/consecutive/);
+  assert.equal(combine(segment(game,10,10)).complete,false);
+  assert.equal(combine(segment(game,30,0,1,1)).complete,true);
+  for (const change of [{ThreesMade:1},{TwosAttempted:-1},{Assists:1.5},{Fouls:"3"},{RobloxUserId:"2"},{RobloxUserId:"9"}]) {
+    const bad = structuredClone(early);
+    Object.assign(bad.Home.Players[0],change);
+    assert.throws(()=>combine(bad));
+  }
+});
+
+test("K40, the 400 scale, tier gaps, mercy, FFL, ordinary forfeits and season carry", async t => {
+  const db=await database(); t.after(()=>db.close());
+  const delta = async (...values) => {
+    const {rows:[row]}=await db.query("select * from elo_delta($1,$2,$3,$4,$5,$6,$7,$8)",values);
+    return [Number(row.home_change),Number(row.away_change)];
+  };
+  for (const [rank,bonus] of [[8,0],[9,50],[17,75],[25,100]]) {
+    assert.deepEqual(await delta(1500,1500,rank,1,50,14,"played",false),[20+bonus,-20]);
+    assert.deepEqual(await delta(1500,1500,1,rank,14,50,"played",true),[-50,50+bonus]);
+  }
+  assert.deepEqual(await delta(1500,1500,1,32,30,0,"played",true),[50,-50]);
+  assert.deepEqual(await delta(1500,1500,32,1,30,0,"forfeit",false),[20,-20]);
+  assert.deepEqual(await delta(1500,1500,32,1,30,0,"ffl",true),[50,-50]);
+  assert.deepEqual(await delta(1500,1500,32,1,0,0,"double-forfeit",false),[-40,-40]);
+  assert.ok(Math.abs((await delta(1900,1500,1,2,2,0,"played",false))[0]-40/11)<1e-10);
+  await assert.rejects(delta(1500,1500,1,2,29,0,"played",true));
+  await assert.rejects(delta(1500,1500,1,2,0,0,"played",false));
+  const carry=await db.query("select carry_elo(x)::int rating from unnest(array[2500,2000,1500,1000,500]) x");
+  assert.deepEqual(carry.rows.map(r=>r.rating),[2000,1750,1500,1250,1000]);
+});
+
+test("one season, weekly releases, immutable snapshots, review, corrections and replay",async t=>{
+  const db=await database(); t.after(()=>db.close()); await fixture(db,18);
+  const sql=async(q,args=[])=>(await db.query(q,args)).rows;
+  const run=async(q,args=[])=>(await sql(q,args))[0];
+  const start="select start_competition(md5('1')::uuid,1)";
+  await assert.rejects(run("select start_competition(md5('2')::uuid,1)"),{code:"42501"});
+  await run(start);
+  const ranks=()=>sql("select school,start_rank,division from season_teams join schools on school=id order by start_rank");
+  const initial=await ranks();
+  await run(start);
+  assert.deepEqual(await ranks(),initial);
+  assert.equal(initial.length,32);
+  initial.forEach((s,i)=>assert.equal(s.division,i<16?"I":"II"));
+  const games=await sql("select * from competition_games order by week,id");
+  assert.equal(games.length,224);
+  for (const school of initial) {
+    const own=games.filter(g=>g.home===school.school || g.away===school.school);
+    assert.equal(new Set(own.map(g=>g.week)).size,14);
+    assert.equal(new Set(own.filter(g=>g.home===school.school).map(g=>g.away)).size,7);
+    assert.ok(own.every(g=>!g.tipoff && own.some(h=>h.home===g.away && h.away===g.home)));
+  }
+  const g=games[0];
+  const command=async (id,action,version,data={},actor=1,originals=null) => (await run(
+    "select result_command(md5($1)::uuid,$2,$3,$4,$5,$6,$7,$8) as response",
+    [String(actor),id,action,version,action+version,"Synthetic evidence",JSON.stringify(data),originals])).response;
+  const close="select close_competition_week(md5('1')::uuid,1,1)";
+  await assert.rejects(run(close),/unresolved/);
+  await db.exec("reset role");
+  await sql("insert into school_staff(discord_user_id,school) select '1000000000000002',name from schools where id=$1",[g.home]);
+  await sql("insert into team_signings(player_auth_user_id,school,signed_by_discord_id) select md5(n::text)::uuid,s.name,'1000000000000002' from generate_series(3,14) n join schools s on s.id=case when n<=8 then $1::uuid else $2::uuid end",[g.home,g.away]);
+  await db.exec("insert into player_suspensions(player,games,issued_by,evidence) select player_slug,2,md5('1')::uuid,'Test' from player_identities where roblox_user_id='14'; set role service_role");
+  await sql("update competition_games set state='scheduled',tipoff=now() where id=$1",[g.id]);
+  await command(g.id,"start",0);
+  const snapshot=await command(g.id,"context",1);
+  assert.equal(snapshot.roster.length,12);
+  const original=segment(snapshot,53,40);
+  const suspended=original.Away.Players.find(p=>p.RobloxUserId==="14");
+  const active=original.Away.Players.find(p=>p.RobloxUserId!=="14");
+  Object.assign(active,line(active.RobloxUserId,40));
+  Object.assign(suspended,line(14,0));
+  const files=[JSON.stringify(original)];
+  const candidate=combineExports(files,snapshot);
+  await command(g.id,"submit",1,candidate,2,files);
+  await assert.rejects(command(g.id,"verify",2,{},2),{code:"42501"});
+  const balance=async()=>(await run("select remaining::int from suspension_balance")).remaining;
+  assert.equal(await balance(),2);
+  await command(g.id,"verify",2);
+  assert.equal(await balance(),1);
+  const rating=async()=>Number((await run("select elo from season_teams where school=$1",[g.home])).elo);
+  const after=await rating();
+  assert.ok(after>1500);
+  assert.equal((await command(g.id,"verify",2)).duplicate,true);
+  assert.equal(await rating(),after);
+  await command(g.id,"dispute",3);
+  assert.equal(await balance(),2);
+  assert.equal(await rating(),1500);
+  original.Home.Score=38;
+  Object.assign(original.Home.Players[0],line(original.Home.Players[0].RobloxUserId,38));
+  const revised=[JSON.stringify(original)];
+  await command(g.id,"correct",4,combineExports(revised,snapshot),1,revised);
+  assert.equal((await command(g.id,"verify",5)).state,"corrected");
+  assert.equal(await rating(),1480);
+  assert.equal(await balance(),1);
+  assert.equal((await run("select count(*)::int n from game_events where originals is not null")).n,2);
+  for (const other of games.slice(1,16)) await command(other.id,"double-forfeit",0);
+  assert.equal((await run("select max(week) w from ranking_releases")).w,0);
+  await run(close); await run(close);
+  assert.equal((await run("select max(week) w from ranking_releases")).w,1);
+  assert.equal((await run("select sum(losses)::int n from season_teams")).n,31);
+  const week2=games.find(m=>m.week===2 && (m.home===g.home || m.away===g.home));
+  await command(week2.id,"forfeit",0,{winner:"home"});
+  const updated=await rating();
+  await command(g.id,"dispute",6);
+  assert.equal((await run("select current_rankings() r")).r.week,0);
+  await command(g.id,"verify",7);
+  assert.equal(await rating(),updated);
+  assert.equal((await run("select current_rankings() r")).r.week,1);
+  await db.exec("reset role; update competition_seasons set archived=true; set role service_role");
+  await run("select start_competition(md5('1')::uuid,2)");
+  assert.equal((await run("select count(*)::int n from season_teams")).n,64);
+  assert.equal((await run("select b.elo=1500+(a.elo-1500)*0.5 ok from season_teams a join season_teams b using(school) where a.season=1 and b.season=2 and a.school=$1",[g.home])).ok,true);
+  assert.equal((await run("select count(*)::int n from ranking_releases where season=1")).n,2);
+});
+
+test("suspended-player FFL requires a separate ruling and the winning coach's mercy choice", async t => {
+  const db = await database(); t.after(()=>db.close()); await fixture(db,16);
+  await db.exec("select start_competition(md5('1')::uuid,1);reset role");
+  const {rows:[game]}=await db.query("select * from competition_games where week=1 limit 1");
+  await db.query("insert into school_staff(discord_user_id,school) select '1000000000000002',name from schools where id=$1",[game.home]);
+  await db.query("insert into team_signings(player_auth_user_id,school,signed_by_discord_id) select md5(n::text)::uuid,s.name,'1000000000000002' from generate_series(3,14) n join schools s on s.id=case when n<=8 then $1::uuid else $2::uuid end",[game.home,game.away]);
+  await db.exec("insert into player_suspensions(player,games,issued_by,evidence) select player_slug,2,md5('1')::uuid,'Test' from player_identities where roblox_user_id='14';set role service_role");
+  await db.query("update competition_games set state='scheduled',tipoff=now() where id=$1",[game.id]);
+  const act=async (action,version,data={},actor=1,raw=null)=>(await db.query(
+    "select result_command(md5($1)::uuid,$2,$3,$4,$5,$6,$7,$8) r",
+    [String(actor),game.id,action,version,action+version,"Test evidence",JSON.stringify(data),raw])).rows[0].r;
+  await act("start",0);
+  const ctx=await act("context",1);
+  const exportFile=segment(ctx,55,20);
+  exportFile.Away.Players.find(row=>row.RobloxUserId==="14").PlusMinus=-1;
+  const raw=[JSON.stringify(exportFile)];
+  assert.equal((await act("submit",1,combineExports(raw,ctx),2,raw)).state,"disputed");
+  for (const action of ["verify","forfeit","double-forfeit","ffl","replay"]) await assert.rejects(act(action,2,{winner:"home"}));
+  await act("choose",2,{choice:"ffl"},2);
+  await act("ffl",3);
+  const {rows:[r]}=await db.query("select result from competition_games where id=$1",[game.id]);
+  assert.deepEqual(r.result,{home:30,away:0,mercy:true,lines:[],kind:"ffl"});
+  const {rows:[elo]}=await db.query("select home_change::int h,away_change::int a from elo_history where game_id=$1",[game.id]);
+  assert.deepEqual(elo,{h:50,a:-50});
+});

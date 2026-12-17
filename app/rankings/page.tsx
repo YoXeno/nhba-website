@@ -1,7 +1,5 @@
 import { LeaguePage } from "../league-ui";
-import { unpublished } from "../league-data/feed";
-import { Rankings } from "../league-data/tables";
-import SchoolBrowser from "../schools/school-browser";
+import Published from "./published";
 
 export const metadata = { title: "Rankings | NHBA" };
 
@@ -10,17 +8,17 @@ export default function RankingsPage() {
     <LeaguePage
       eyebrow="National & regional"
       title="Rankings"
-      description="Official rankings are pending. Browse the active schools by region and division."
+      description="National rankings use the latest published week. Until the first release, browse the active field by region and division."
     >
-      <Rankings feed={unpublished} pending={<SchoolBrowser rankings />} />
+      <Published />
       <section className="league-block">
         <h2 className="league-heading">How rankings work</h2>
         <div className="mt-6 grid gap-6 sm:grid-cols-2">
           <div>
             <h3 className="eyebrow">Elo ratings</h3>
             <p className="league-copy mt-2">
-              Each school starts at 1,500 Elo. Verified games adjust the rating using a K-factor of 32.
-              NHBA releases rankings after every game in the round is verified.
+              Season 1 starts at 1,500 Elo. Each verified game uses a K-factor of 40, including postseason games.
+              Rankings update when the competition week closes. The opening ranks determine upset bonuses of 50, 75 or 100 Elo for beating a team one, two or three tiers higher.
             </p>
           </div>
           <div>
