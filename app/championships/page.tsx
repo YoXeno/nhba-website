@@ -4,6 +4,11 @@ import Link from "next/link";
 import { useState } from "react";
 import { ChoiceGroup, EmptyPanel, FieldSelect, LeaguePage } from "../league-ui";
 
+import { postseason } from "@/lib/results/bracket";
+import { SchoolName } from "../league-data/feed";
+import { Schedule, Scores } from "../league-data/games";
+import { scores, useGames } from "../league-data/live";
+
 const regions = ["South", "West", "Midwest", "Northeast"];
 
 const divisions = ["Division I", "Division II"];
@@ -38,8 +43,10 @@ export default function ChampionshipsPage() {
   const [division, setDivision] = useState("Division I");
   const [region, setRegion] = useState("South");
   const [tournament, setTournament] = useState("Regional");
+  const feed = useGames();
   const regional = tournament === "Regional";
   const rounds = regional ? regionalRounds : nationalRounds;
+  const bracket = feed.status==="ready" ? postseason(feed.items,division,regional ? region : null) : null;
 
   return (
     <LeaguePage
@@ -88,11 +95,30 @@ export default function ChampionshipsPage() {
               ))}
             </ol>
           </div>
+          {feed.status==="loading" ? <p role="status">Loading bracket…</p> :
+            feed.status==="error" ? <div role="alert">Bracket unavailable. <button className="text-link" onClick={feed.retry}>Try again</button></div> :
+            bracket?.held ? <EmptyPanel title="Bracket under review">Advancement is pending league review.</EmptyPanel> :
+            bracket && (bracket.rounds[0].length || bracket.qualifiers.length) ? <div className="min-w-0 space-y-5">
+              {bracket.rounds.map((games,i)=>{
+                const upcoming=games.filter(g=>!g.score);
+                const finals=scores(games);
+                return games.length ? <section className="space-y-2" key={i}>
+                  <h3 className="eyebrow">{rounds[i]}</h3>
+                  {!!upcoming.length && <Schedule feed={{status:"ready",items:upcoming}} pending={null} />}
+                  {!!finals.length && <Scores feed={{status:"ready",items:finals}} pending={null} />}
+                </section> : null;
+              })}
+              {!!bracket.qualifiers.length && <div>
+                <h3 className="eyebrow">National qualifiers</h3>
+                <ul>{bracket.qualifiers.map(s=><li key={s.slug}><SchoolName school={s} /></li>)}</ul>
+              </div>}
+              {bracket.champion && <p className="font-bold">Champion · <SchoolName school={bracket.champion} /></p>}
+            </div> :
           <EmptyPanel title="Bracket pending">
             {regional
               ? "The league confirms regional matchups after the regular season rankings are final."
               : "The national bracket follows the regional finals. The top two schools from each region qualify."}
-          </EmptyPanel>
+          </EmptyPanel>}
         </div>
       </section>
 
@@ -113,7 +139,7 @@ export default function ChampionshipsPage() {
       <section className="border-t border-white/10 pt-6">
         <h2 className="league-heading">Championship history</h2>
         <p className="league-copy">
-          No championship results are available here yet. The NHBA archive will include verified
+          The NHBA archive will include verified
           regional and national champions, brackets, game results and season records.
         </p>
       </section>
