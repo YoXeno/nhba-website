@@ -20,6 +20,9 @@ export default async function StaffLoginPage() {
         <p className="mt-3 text-sm leading-6 text-gray-400">
           Use the Discord account that holds your NHBA staff role.
         </p>
+        <p className="mt-4 text-sm leading-6 text-gray-400">
+          Before signing in, read the <Link href="/legal/terms" className="underline">Terms of Service</Link> and <Link href="/legal/privacy" className="underline">Privacy Policy</Link>. You must meet NHBA’s age and guardian requirements.
+        </p>
         {access.signedIn ? (
           <p className="mt-6 rounded-lg bg-red-500/10 p-4 text-sm text-red-300">
             Your current Discord staff role could not be confirmed. Check your roles and try again.

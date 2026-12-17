@@ -20,6 +20,9 @@ export default async function CoachLoginPage() {
         <p className="mt-3 text-sm leading-6 text-gray-400">
           Use the Discord account with the Head Coach role and exactly one mapped NHBA school role.
         </p>
+        <p className="mt-4 text-sm leading-6 text-gray-400">
+          Before signing in, read the <Link href="/legal/terms" className="underline">Terms of Service</Link> and <Link href="/legal/privacy" className="underline">Privacy Policy</Link>. You must meet NHBA’s age and guardian requirements.
+        </p>
         {access.signedIn ? (
           <p className="mt-6 rounded-lg bg-red-500/10 p-4 text-sm text-red-300">
             {access.coachIssue ?? "Your current coaching roles could not be confirmed. Contact league staff to check your assignment."}
