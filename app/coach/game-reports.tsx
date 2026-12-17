@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Stats } from "@/lib/results/box-score";
 
 type Side = "home" | "away";
-type Report = {
+export type Report = {
   home: number; away: number;
   lines: (Stats & { username: string; side: Side; points: number })[];
 };
@@ -14,11 +14,15 @@ type Game = {
   id: string; week: number; stage: string; state: keyof typeof labels; version: number;
   home: Team; away: Team; side: Side; proposedBy: Side | null; tipoff: string | null;
   canStart: boolean; report: Report | null;
+  rejection: string | null; complete: boolean; review: boolean; quarters: number;
+  violations: Side[]; choice: "ffl" | "replay" | null;
 };
-type Schedule = { school: string; season: number | null; games: Game[] };
+type Schedule = { school: string | null; season: number | null; games: Game[] };
+type Event = { version: number; action: string; state: string; created_at: string; reason: string | null };
 const labels = {
   assigned: "Assigned", proposed: "Time proposed", scheduled: "Scheduled", playing: "Ready to report",
   pending: "Pending approval", disputed: "Under review", verified: "Approved", corrected: "Approved after correction",
+  rejected: "Rejected · resubmission requested",
   forfeited: "Forfeit", "double-forfeited": "Double forfeit",
 };
 const button = "min-h-11 rounded-lg border border-white/20 bg-white/5 px-4 py-2 font-bold disabled:opacity-50";
@@ -34,7 +38,7 @@ async function results<T>(body: Record<string, unknown>, signal?: AbortSignal): 
   return data;
 }
 
-function BoxScore({ game, report }: { game: Game; report: Report }) {
+export function BoxScore({ game, report }: { game: Pick<Game,"home"|"away">; report: Report }) {
   return <div className="space-y-4">
     {(["home", "away"] as const).map(side => {
       const lines = report.lines.filter(line => line.side === side);
@@ -61,12 +65,30 @@ function BoxScore({ game, report }: { game: Game; report: Report }) {
   </div>;
 }
 
-function GameDetail({ game, refresh }: { game: Game; refresh: () => void }) {
+function GameDetail({ game, refresh, staff }: { game: Game; refresh: () => void; staff: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState<{ files: string[]; preview: Preview } | null>(null);
   const target = { game: game.id, version: game.version };
   const preview = draft?.preview;
+  const [reason,setReason] = useState("");
+  const [events,setEvents] = useState<Event[]>();
+  const [mercy,setMercy] = useState(false);
+  const [impact,setImpact] = useState(false);
+  const pending = game.state === "pending" || game.state === "disputed";
+  const official = game.state === "verified" || game.state === "corrected";
+  const violation = game.violations?.[0];
+  const winner = violation === "home" ? "away" : "home";
+  const margin = game.report ? game.report[winner] - game.report[violation] : 0;
+  const canEdit = staff && !!events && !violation && (pending || official);
+  useEffect(() => {
+    if (!staff) return;
+    const controller = new AbortController();
+    results<{events:Event[]}>({ action:"history", game:game.id },controller.signal)
+      .then(data => { if (!controller.signal.aborted) setEvents(data.events); })
+      .catch(e => { if (!controller.signal.aborted) setError(e.message); });
+    return () => controller.abort();
+  },[game.id,staff]);
 
   async function run(task: () => Promise<void>) {
     if (busy) return;
@@ -85,6 +107,18 @@ function GameDetail({ game, refresh }: { game: Game; refresh: () => void }) {
     });
   }
 
+  function rule(action: string, extra = {}) {
+    if (!reason.trim() && !(action === "verify" && game.state === "pending")) {
+      setError("Enter the reason for this decision.");
+      return;
+    }
+    const warning = action === "reject" ? "Both coaches will see your reason." :
+      official ? "This removes the official result until staff approve it again." : "This decision will be recorded.";
+    if (window.confirm("Confirm " + action + " for this game? " + warning)) {
+      send(action, { reason:reason.trim(), ...extra });
+    }
+  }
+
   function load(files: File[]) {
     setDraft(null);
     void run(async () => {
@@ -97,13 +131,13 @@ function GameDetail({ game, refresh }: { game: Game; refresh: () => void }) {
         catch { throw new Error(f.name + " is not valid JSON."); }
       }));
       const originals = segments.sort((a,b) => a.first - b.first).map(s => s.text);
-      const preview = await results<Preview>({ ...target, action: "preview", exports: originals });
+      const preview = await results<Preview>({ ...target, action: staff ? "previewCorrection" : "preview", exports: originals });
       setDraft({ files: originals, preview });
     });
   }
 
   return <div className="mt-5 space-y-4">
-    <p className="text-sm text-slate-300">{game.stage} · You are {game.side} · {game.tipoff
+    <p className="text-sm text-slate-300">{game.stage} · {staff ? "Staff review" : "You are " + game.side} · {game.tipoff
       ? new Date(game.tipoff).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) + " (local time)"
       : "Time to be agreed"}</p>
     {game.state === "proposed" && (game.proposedBy === game.side
@@ -127,14 +161,55 @@ function GameDetail({ game, refresh }: { game: Game; refresh: () => void }) {
           if (window.confirm("Start this game and freeze both rosters and eligibility now?")) send("start");
         }}>Start game and capture rosters</button>
       : <p>Refresh at tipoff. The previous week must be closed before starting.</p>)}
-    {game.state === "playing" && <>
+    {game.rejection && <p className="text-amber-200">Returned to coaches · {game.rejection}</p>}
+    {game.report && <BoxScore game={game} report={game.report} />}
+    {pending && <>
+      <p>Awaiting staff review. This report does not count toward official stats, standings or Elo.</p>
+      {!game.complete && <p>Incomplete or tied game. Check all segments.</p>}
+      {game.review && <p>Suspended player with an all-zero line. Participation requires evidence.</p>}
+      {game.violations.map(side => <p key={side} className="text-amber-200">Suspended player activity flagged for {game[side].name}.</p>)}
+      {game.violations.length === 1 && margin >= 30 && <p>Opponent decision · {game.choice ?? "Waiting for " + game[winner].name}</p>}
+      {!staff && game.violations.length === 1 && margin >= 30 && game.side === winner &&
+        <div className="flex flex-wrap gap-2">{(["replay","ffl"] as const).map(choice =>
+          <button className={button} disabled={busy} key={choice} onClick={() => {
+            if (window.confirm("Record your choice of " + choice + " for staff review?")) send("choose",{choice});
+          }}>Choose {choice === "ffl" ? "FFL" : choice}</button>)}</div>}
+    </>}
+    {staff && events && <>
+      <details><summary className="cursor-pointer font-bold">Decision history</summary>
+        {events.map(e => <p key={e.version} className="mt-2 text-sm">v{e.version} · {new Date(e.created_at).toLocaleString()} · {e.action} → {e.state} {e.reason}</p>)}
+      </details>
+      {game.state !== "rejected" && <fieldset className="space-y-3" disabled={busy}>
+        <label className="block">Decision reason or evidence
+          <textarea className={input} value={reason} maxLength={1500} onChange={e => setReason(e.target.value)} />
+        </label>
+        <p className="text-sm text-slate-300">Rejection reasons go to both coaches. Keep private details out of rejection notes.</p>
+        {canEdit && pending && game.complete && game.report && Math.abs(game.report.home-game.report.away)>=30 &&
+          <label className="block"><input type="checkbox" checked={mercy} onChange={e=>setMercy(e.target.checked)} /> Confirm mercy ending</label>}
+        <div className="flex flex-wrap gap-2">
+          {canEdit && pending && <>
+            <button className={button} disabled={!game.complete || (game.quarters<4 && !mercy)} onClick={()=>rule("verify",{mercy})}>Approve result</button>
+            <button className={button} onClick={()=>rule("reject")}>Reject and request resubmission</button>
+          </>}
+          {canEdit && official && <button className={button} onClick={()=>rule("dispute")}>Dispute and withhold result</button>}
+          {(pending || official) && (["home","away"] as const).filter(side=>!game.violations.includes(side)).map(side=>
+            <button className={button} key={side} onClick={()=>rule("flag",{side})}>Flag {side} suspension evidence</button>)}
+          {game.state==="disputed" && (!violation || (game.violations.length===1 && (margin<30 || game.choice==="replay"))) &&
+            <button className={button} onClick={()=>rule("replay")}>Order replay</button>}
+          {game.state==="disputed" && game.violations.length===1 && (margin<30 || game.choice==="ffl") && <>
+            {margin<30 && <label><input type="checkbox" checked={impact} onChange={e=>setImpact(e.target.checked)} /> Evidence establishes material impact</label>}
+            <button className={button} disabled={margin<30 && !impact} onClick={()=>rule("ffl",{materialImpact:impact})}>Record FFL</button>
+          </>}
+        </div>
+      </fieldset>}
+    </>}
+    {((!staff && ["playing","rejected"].includes(game.state)) || canEdit) && <>
+      {staff && <h4 className="font-bold">Upload a correction</h4>}
       <p className="text-sm text-slate-300">Upload 1–4 Practical Basketball JSON segments in NHBA format, starting with quarter one.
         Use Home <strong>{game.home.slug}</strong> and Away <strong>{game.away.slug}</strong>. Scores must match player totals.</p>
       <input aria-label="Game JSON exports" type="file" multiple accept=".json,application/json" disabled={busy}
         className={input} onChange={e => load(Array.from(e.target.files ?? []))} />
     </>}
-    {game.report && <BoxScore game={game} report={game.report} />}
-    {["pending","disputed"].includes(game.state) && <p>Awaiting staff review. This report does not count toward official stats, standings or Elo.</p>}
     {draft && preview && <>
       <h3 className="text-lg font-bold">Final score preview · {preview.quarters} quarters</h3>
       <BoxScore game={game} report={preview} />
@@ -143,17 +218,18 @@ function GameDetail({ game, refresh }: { game: Game; refresh: () => void }) {
       {preview.violations.map(side => <p className="text-amber-200" key={side}>{game[side].name} has suspended player activity. Staff must resolve it.</p>)}
       <p className="text-sm">Only staff can correct or approve a submitted result. Approval is required for official stats, standings and Elo.</p>
       <button disabled={busy} className={button} onClick={() => {
+        if (staff) return rule("correct",{ exports:draft.files });
         if (window.confirm("Submit " + game.home.name + " " + preview.home + " – " + preview.away + " " + game.away.name + " for staff review?")) {
           send("submit", { exports: draft.files });
         }
-      }}>Submit score and statistics</button>
+      }}>{staff ? "Save correction for review" : game.state === "rejected" ? "Resubmit corrected report" : "Submit score and statistics"}</button>
     </>}
     {busy && <p role="status">Checking game…</p>}
     {error && <p role="alert" className="text-amber-200">{error}</p>}
   </div>;
 }
 
-export default function GameReports({ school }: { school: string }) {
+export default function GameReports({ school }: { school: string | null }) {
   const [schedule, setSchedule] = useState<Schedule>();
   const [selected, setSelected] = useState("");
   const [error, setError] = useState("");
@@ -166,11 +242,11 @@ export default function GameReports({ school }: { school: string }) {
   useEffect(() => {
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(25000)]);
-    results<Schedule>({ action: "assigned" }, signal).then(data => {
+    results<Schedule>({ action: school === null ? "review" : "assigned" }, signal).then(data => {
       if (data.school !== school) throw new Error("Assignment changed. Reload the portal.");
       if (controller.signal.aborted) return;
       setSelected(id => data.games.some(g => g.id === id) ? id :
-        (data.games.find(g => g.state === "playing") ?? data.games[0])?.id ?? "");
+        (data.games.find(g => school ? g.state === "playing" : ["pending","disputed"].includes(g.state)) ?? data.games[0])?.id ?? "");
       setSchedule(data);
       setError("");
     }).catch(e => {
@@ -192,15 +268,15 @@ export default function GameReports({ school }: { school: string }) {
       <h2 className="text-2xl font-bold">Game reports{schedule?.season ? " · Season " + schedule.season : ""}</h2>
       <button className={button} onClick={refresh}>Refresh games</button>
     </div>
-    {!game && <p className="mt-4" role="status">{error || (schedule ? "No games assigned for this season." : "Loading games…")}</p>}
+    {!game && <p className="mt-4" role="status">{error || (schedule ? "No game reports available for this season." : "Loading games…")}</p>}
     {game && <>
-      <label className="mt-4 block">Assigned game
+      <label className="mt-4 block">{school ? "Assigned game" : "Select a report"}
         <select className={input} value={game.id} onChange={e => setSelected(e.target.value)}>
           {games.map(g => <option key={g.id} value={g.id}>Week {g.week} · {g.away.name} at {g.home.name} · {labels[g.state]}</option>)}
         </select>
       </label>
       <h3 className="mt-4 font-bold" role="status">{game.away.name} at {game.home.name} · {labels[game.state]}</h3>
-      <GameDetail key={game.id + ":" + game.version} game={game} refresh={refresh} />
+      <GameDetail key={game.id + ":" + game.version} game={game} refresh={refresh} staff={school === null} />
     </>}
   </section>;
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import GameReports from "../coach/game-reports";
 
 type School = {
   id: string;
@@ -271,6 +272,7 @@ export default function StaffDashboard() {
     "Applications",
     "Coaches",
     "Players & Rosters",
+    "Game reports",
   ];
 
   return (
@@ -319,6 +321,7 @@ export default function StaffDashboard() {
               </ul>
             </aside>
           )}
+          {section === "Game reports" && <GameReports school={null} />}
           {section === "Overview" && (
             <>
               <div className="mt-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

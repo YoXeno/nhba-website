@@ -2,7 +2,7 @@ import { rpcAccess } from "@/lib/portal-access";
 import { combineExports, digest, fields, points, type Line } from "@/lib/results/box-score";
 import { authorizedPost, databaseError, failure, reply } from "@/lib/results/http";
 
-const actions = new Set(["context","propose","confirm","start","preview","submit","correct","dispute",
+const actions = new Set(["context","propose","confirm","start","preview","submit","correct","dispute","reject","previewCorrection","history",
   "flag","verify","forfeit","double-forfeit","ffl","choose","replay"]);
 
 function boxScore(report: { home: number; away: number; lines: Line[] }) {
@@ -18,37 +18,45 @@ function boxScore(report: { home: number; away: number; lines: Line[] }) {
 export async function POST(request: Request) {
   return authorizedPost(request, async (admin, actor, body, access) => {
     const { game, action, version, reason } = body;
-    if (action === "assigned") {
-      if (!access.isHeadCoach || !access.school || !access.schoolRoleId) return failure(403, "Head coach required.");
+    if (action === "assigned" || action === "review") {
+      const staff = action === "review";
+      if (staff ? !access.isStaff : (!access.isHeadCoach || !access.school || !access.schoolRoleId)) return failure(403, "Access denied.");
       const [season, schools] = await Promise.all([
         admin.from("competition_seasons").select("season,closed_week").eq("archived", false).maybeSingle(),
         admin.from("schools").select("id,name,slug,discord_role_id,is_active"),
       ]);
       if (season.error || schools.error) return failure(503, "Schedule unavailable.");
       const team = schools.data.find(s => s.name === access.school && s.is_active && s.discord_role_id === access.schoolRoleId);
-      if (!team) return failure(403, "School assignment changed.");
-      if (!season.data) return reply({ school: team.name, season: null, games: [] });
+      if (!staff && !team) return failure(403, "School assignment changed.");
+      const name = staff ? null : team?.name;
+      if (!season.data) return reply({ school: name, season: null, games: [] });
       const { season: number, closed_week } = season.data;
-      const { data, error } = await admin.from("competition_games")
-        .select("id,week,stage,home,away,tipoff,proposed_by,version,state,candidate,result")
-        .eq("season", number).or(`home.eq.${team.id},away.eq.${team.id}`).order("week");
+      const query = admin.from("competition_games")
+        .select("id,week,stage,home,away,tipoff,proposed_by,version,state,candidate,result,rejection_note,choice")
+        .eq("season", number).order("week");
+      const { data, error } = await (staff
+        ? query.in("state",["pending","disputed","rejected","verified","corrected"])
+        : query.or(`home.eq.${team!.id},away.eq.${team!.id}`));
       if (error) return failure(503, "Games unavailable.");
       const school = (id: string) => {
         const row = schools.data.find(s => s.id === id);
         if (!row) throw new Error("Missing school");
         return { name: row.name, slug: row.slug };
       };
-      const games = data.filter(g => g.home === team.id || g.away === team.id).map(g => {
+      const games = data.filter(g => staff || g.home === team?.id || g.away === team?.id).map(g => {
         const report = g.result ?? g.candidate;
         return {
           id: g.id, week: g.week, stage: g.stage, version: g.version, state: g.state,
           home: school(g.home), away: school(g.away), tipoff: g.tipoff,
-          side: g.home === team.id ? "home" : "away", proposedBy: g.proposed_by,
+          side: staff ? null : g.home === team?.id ? "home" : "away", proposedBy: g.proposed_by,
+          rejection: g.state === "rejected" ? g.rejection_note : null,
+          violations: g.candidate?.violations ?? [], choice: g.choice, complete: g.candidate?.complete,
+          review: g.candidate?.review, quarters: g.candidate?.quarters,
           canStart: g.state === "scheduled" && g.week <= closed_week + 1 && Date.parse(g.tipoff) <= Date.now(),
           report: report ? boxScore(report) : null,
         };
       });
-      return reply({ school: team.name, season: number, games });
+      return reply({ school: name, season: number, games });
     }
     if (typeof game !== "string" || !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(game) ||
         typeof action !== "string" || !actions.has(action) ||
@@ -61,6 +69,15 @@ export async function POST(request: Request) {
     const args = { p_access: rpcAccess(access), p_actor: actor, p_game: game };
     const { data: ctx, error } = await admin.rpc("result_command", { ...args, p_action: "context" });
     if (error) return databaseError(error);
+    if (action === "history") {
+      if (!ctx.canRule) return failure(403, "An independent reviewer is required.");
+      const events = await admin.from("game_events").select("version,action,state,created_at,reason")
+        .eq("game_id",game).order("version",{ascending:false});
+      return events.error ? failure(503,"History unavailable.") : reply({ events: events.data });
+    }
+    if (["previewCorrection","correct","verify","reject"].includes(action) && !ctx.canRule) {
+      return failure(403, "An independent reviewer is required.");
+    }
     if (["preview", "submit"].includes(action) &&
         (!access.isHeadCoach || !access.school || !ctx.side)) return failure(403, "Assigned head coach required.");
     if (action === "context") {
@@ -68,17 +85,18 @@ export async function POST(request: Request) {
         side: ctx.side, canRule: ctx.canRule, choice: ctx.choice,
         candidate: ctx.candidate && { home: ctx.candidate.home, away: ctx.candidate.away,
           quarters: ctx.candidate.quarters, complete: ctx.candidate.complete, review: ctx.candidate.review,
-          violations: ctx.candidate.violations, lines: ctx.candidate.lines } });
+          violations: ctx.candidate.violations, lines: boxScore(ctx.candidate).lines } });
     }
     if (typeof version !== "number" || !Number.isSafeInteger(version) || version<0) return failure(400,"Missing version.");
     const data: Record<string, unknown> = {};
     let originals: unknown = null;
-    if (action === "preview" || action === "submit" || action === "correct") {
+    if (["preview","submit","correct","previewCorrection"].includes(action)) {
       if (!ctx.roster) return failure(409,"Capture the tipoff roster first.");
       originals = body.exports;
       const report = combineExports(originals,ctx);
-      if (action === "preview") {
-        if (ctx.state !== "playing" || ctx.version !== version) return failure(409,"Game changed. Refresh the schedule.");
+      if (action === "preview" || action === "previewCorrection") {
+        const states = action === "preview" ? ["playing","rejected"] : ["verified","corrected","pending","disputed"];
+        if (!states.includes(ctx.state) || ctx.version !== version) return failure(409,"Game changed. Refresh the schedule.");
         return reply({ ...boxScore(report), quarters: report.quarters, complete: report.complete,
           review: report.review, violations: report.violations });
       }
@@ -94,7 +112,10 @@ export async function POST(request: Request) {
     } else if (action === "choose") {
       if (body.choice !== "replay" && body.choice !== "ffl") return failure(400,"Invalid choice.");
       data.choice = body.choice;
-    } else if (action === "verify") data.mercy = body.mercy === true;
+    } else if (action === "verify") {
+      if (typeof body.mercy !== "boolean") return failure(400, "Confirm the mercy decision.");
+      data.mercy = body.mercy;
+    }
     else if (action === "ffl") data.materialImpact = body.materialImpact === true;
     const result = await admin.rpc("result_command", {
       ...args, p_action: action, p_version: version, p_reason: reason ?? null,

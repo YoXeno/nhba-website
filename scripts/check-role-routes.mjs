@@ -215,6 +215,31 @@ test("assigned games and previews stay school scoped and submissions recalculate
   assert.deepEqual(write.p_originals,[file]);
 });
 
+test("only independent staff review reports, with no access to original uploads or private identity fields",async()=>{
+  const competition={actions:[],context:{canRule:false},tables:{
+    competition_seasons:{season:1,closed_week:0},
+    competition_games:[{id,home:"0",away:"1",state:"pending",candidate:{home:4,away:0,lines:[],hashes:["sensitive"]}}],
+    game_events:[],
+  }};
+  const f=fixture({competition});
+  const send=action=>f.request("results",{action,game:id,version:1,reason:"Review",mercy:false});
+  f.grant(coach);
+  for(const action of ["review","history","reject","correct","verify","previewCorrection"]) {
+    assert.equal((await send(action)).status,403);
+  }
+  f.grant(leader);
+  const queue=await (await send("review")).json();
+  assert.equal(queue.games[0].report.home,4);
+  assert.doesNotMatch(JSON.stringify(queue),/sensitive|discord_role_id/);
+  for(const action of ["history","reject","correct","verify"]) assert.equal((await send(action)).status,403);
+  competition.context.canRule=true;
+  assert.equal((await send("history")).status,200);
+  for(const action of ["reject","verify"]) {
+    assert.equal((await send(action)).status,200);
+    assert.equal(competition.actions.at(-1).p_action,action);
+  }
+});
+
 test("unprivileged sessions cannot forge result or season authorization in the body", async () => {
   const { request, grant, calls } = fixture();
   const season = { action: "initialize", season: 1, ...leader };
