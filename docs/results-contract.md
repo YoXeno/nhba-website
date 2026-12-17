@@ -1,6 +1,16 @@
 # Competition and results handoff
 
-These migrations are for review only. They are independent of the recruitment migration. Do not replay older migrations against the hosted project. The service role executes these RPCs. Browser roles have no direct access. All writes require a same-origin session and JSON.
+## Resume at 7:00
+
+Local branch `codex/coach-game-reports` contains the scoped reads and preview in `c2bbe98` and coach portal in `b5026e2`. No schema changes are needed. The live database already has the results functions, but had zero active seasons and games when checked. Do not replay migrations or initialize a production season for testing.
+
+1. Obtain one anonymized Practical Basketball export and compare it to the segment contract below. Test interrupted games with two files. Raw export compatibility is unconfirmed. Scores are derived from the validated player lines. The existing RPC requires original exports for submissions and has no score-only path.
+2. Test in a development season with two linked heads and five eligible signed players on each side. Open `/coach` → **Game reports**, propose a time, confirm as the other coach, and start at tipoff. Upload and preview the segments, submit once, then check that both coaches see the pending score. Verify with independent staff through the existing API and refresh both portals. A real authenticated end-to-end run remains outstanding.
+3. Resolve rejection policy with the results owner. The database exposes pending, disputed, verified, corrected and forfeit decisions. A dispute appears as **Under review**. Replay resets the game to assigned. There is no distinct rejection state, rejection reason for coaches, or coach resubmission after review. Staff corrections use the existing API.
+
+The portal uses same-origin JSON POSTs to `/api/results`. The `assigned` action derives the school from live access and returns the active schedule. The `preview` action takes the same game, version and exports as `submit`, without writing a result. Submission revalidates the original strings against the frozen roster. Browser roles have no direct RPC access.
+
+Targeted checks passed for TypeScript, lint, simulated desktop and mobile uploads, route permissions, duplicate protection, eligibility and the approval boundary. To rerun the focused automated tests, use `node --test --test-name-pattern="one season|interruptions|assigned games|unprivileged sessions" scripts/check-competition.mjs scripts/check-role-routes.mjs`.
 
 ## Season and publication
 
