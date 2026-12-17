@@ -1,0 +1,206 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import type { Stats } from "@/lib/results/box-score";
+
+type Side = "home" | "away";
+type Report = {
+  home: number; away: number;
+  lines: (Stats & { username: string; side: Side; points: number })[];
+};
+type Preview = Report & { quarters: number; complete: boolean; review: boolean; violations: Side[] };
+type Team = { name: string; slug: string };
+type Game = {
+  id: string; week: number; stage: string; state: keyof typeof labels; version: number;
+  home: Team; away: Team; side: Side; proposedBy: Side | null; tipoff: string | null;
+  canStart: boolean; report: Report | null;
+};
+type Schedule = { school: string; season: number | null; games: Game[] };
+const labels = {
+  assigned: "Assigned", proposed: "Time proposed", scheduled: "Scheduled", playing: "Ready to report",
+  pending: "Pending approval", disputed: "Under review", verified: "Approved", corrected: "Approved after correction",
+  forfeited: "Forfeit", "double-forfeited": "Double forfeit",
+};
+const button = "min-h-11 rounded-lg border border-white/20 bg-white/5 px-4 py-2 font-bold disabled:opacity-50";
+const input = "min-h-11 w-full min-w-0 rounded-lg border border-white/20 bg-[#080d18] p-3";
+
+async function results<T>(body: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
+  const response = await fetch("/api/results", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    cache: "no-store", signal: signal ?? AbortSignal.timeout(30000),
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Unable to check this game. Refresh the schedule.");
+  return data;
+}
+
+function BoxScore({ game, report }: { game: Game; report: Report }) {
+  return <div className="space-y-4">
+    {(["home", "away"] as const).map(side => {
+      const lines = report.lines.filter(line => line.side === side);
+      return <section key={side}>
+        <h4 className="mb-2 font-bold">{game[side].name} · {side} · {report[side]} points</h4>
+        {!!lines.length && <div className="overflow-x-auto" tabIndex={0}>
+          <table className="w-full text-right text-sm whitespace-nowrap" aria-label={game[side].name + " box score"}>
+            <thead className="text-slate-300"><tr>
+              <th className="text-left">Player</th>
+              {["PTS","REB","AST","STL","BLK","TO","2PT","3PT","FT","OREB","DREB","PF","+/-"].map(column =>
+                <th className="px-2 py-2" key={column}>{column}</th>)}
+            </tr></thead>
+            <tbody>{lines.map(p => <tr key={p.username} className="border-t border-white/10">
+              <th scope="row" className="text-left">{p.username}</th>
+              {[p.points, p.OffensiveRebounds + p.DefensiveRebounds, p.Assists, p.Steals, p.Blocks, p.Turnovers,
+                p.TwosMade + "/" + p.TwosAttempted, p.ThreesMade + "/" + p.ThreesAttempted,
+                p.FreeThrowsMade + "/" + p.FreeThrowsAttempted, p.OffensiveRebounds, p.DefensiveRebounds, p.Fouls,
+                p.PlusMinus].map((value,i) => <td className="px-2 py-2" key={i}>{value}</td>)}
+            </tr>)}</tbody>
+          </table>
+        </div>}
+      </section>;
+    })}
+  </div>;
+}
+
+function GameDetail({ game, refresh }: { game: Game; refresh: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [draft, setDraft] = useState<{ files: string[]; preview: Preview } | null>(null);
+  const target = { game: game.id, version: game.version };
+  const preview = draft?.preview;
+
+  async function run(task: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try { await task(); }
+    catch (e) {
+      setError(e instanceof Error && e.name === "Error" ? e.message : "Could not confirm the request. Refresh before retrying.");
+    } finally { setBusy(false); }
+  }
+
+  function send(action: string, extra = {}) {
+    void run(async () => {
+      await results({ ...target, action, ...extra });
+      refresh();
+    });
+  }
+
+  function load(files: File[]) {
+    setDraft(null);
+    void run(async () => {
+      if (!files.length || files.length > 4 || files.some(f => f.size > 65536)) {
+        throw new Error("Choose one to four JSON files, up to 64 KiB each.");
+      }
+      const segments = await Promise.all(files.map(async f => {
+        const text = await f.text();
+        try { return { text, first: JSON.parse(text)?.FirstQuarter }; }
+        catch { throw new Error(f.name + " is not valid JSON."); }
+      }));
+      const originals = segments.sort((a,b) => a.first - b.first).map(s => s.text);
+      const preview = await results<Preview>({ ...target, action: "preview", exports: originals });
+      setDraft({ files: originals, preview });
+    });
+  }
+
+  return <div className="mt-5 space-y-4">
+    <p className="text-sm text-slate-300">{game.stage} · You are {game.side} · {game.tipoff
+      ? new Date(game.tipoff).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) + " (local time)"
+      : "Time to be agreed"}</p>
+    {game.state === "proposed" && (game.proposedBy === game.side
+      ? <p>Waiting for the opposing coach to confirm.</p>
+      : <button className={button} disabled={busy} onClick={() => send("confirm")}>Confirm proposed tipoff</button>)}
+    {["assigned","proposed"].includes(game.state) && (
+      <form className="flex flex-wrap items-end gap-3" onSubmit={e => {
+        e.preventDefault();
+        const time = new Date(String(new FormData(e.currentTarget).get("time")));
+        if (!(time.getTime() > Date.now())) return setError("Choose a future local time.");
+        send("propose", { tipoff: time.toISOString() });
+      }}>
+        <label className="min-w-0">Tipoff in your local time
+          <input type="datetime-local" className={input} name="time" required disabled={busy} />
+        </label>
+        <button className={button} disabled={busy}>Propose tipoff</button>
+      </form>
+    )}
+    {game.state === "scheduled" && (game.canStart
+      ? <button disabled={busy} className={button} onClick={() => {
+          if (window.confirm("Start this game and freeze both rosters and eligibility now?")) send("start");
+        }}>Start game and capture rosters</button>
+      : <p>Refresh at tipoff. The previous week must be closed before starting.</p>)}
+    {game.state === "playing" && <>
+      <p className="text-sm text-slate-300">Upload 1–4 Practical Basketball JSON segments in NHBA format, starting with quarter one.
+        Use Home <strong>{game.home.slug}</strong> and Away <strong>{game.away.slug}</strong>. Scores must match player totals.</p>
+      <input aria-label="Game JSON exports" type="file" multiple accept=".json,application/json" disabled={busy}
+        className={input} onChange={e => load(Array.from(e.target.files ?? []))} />
+    </>}
+    {game.report && <BoxScore game={game} report={game.report} />}
+    {["pending","disputed"].includes(game.state) && <p>Awaiting staff review. This report does not count toward official stats, standings or Elo.</p>}
+    {draft && preview && <>
+      <h3 className="text-lg font-bold">Final score preview · {preview.quarters} quarters</h3>
+      <BoxScore game={game} report={preview} />
+      {!preview.complete && <p className="text-amber-200">Tied or incomplete game. Check for missing segments before submitting for review.</p>}
+      {preview.review && <p className="text-amber-200">A suspended player has an all-zero line. Staff must review participation.</p>}
+      {preview.violations.map(side => <p className="text-amber-200" key={side}>{game[side].name} has suspended player activity. Staff must resolve it.</p>)}
+      <p className="text-sm">Only staff can correct or approve a submitted result. Approval is required for official stats, standings and Elo.</p>
+      <button disabled={busy} className={button} onClick={() => {
+        if (window.confirm("Submit " + game.home.name + " " + preview.home + " – " + preview.away + " " + game.away.name + " for staff review?")) {
+          send("submit", { exports: draft.files });
+        }
+      }}>Submit score and statistics</button>
+    </>}
+    {busy && <p role="status">Checking game…</p>}
+    {error && <p role="alert" className="text-amber-200">{error}</p>}
+  </div>;
+}
+
+export default function GameReports({ school }: { school: string }) {
+  const [schedule, setSchedule] = useState<Schedule>();
+  const [selected, setSelected] = useState("");
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+  const refresh = useCallback(() => {
+    setSchedule(undefined);
+    setError("");
+    setRevision(v => v + 1);
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(25000)]);
+    results<Schedule>({ action: "assigned" }, signal).then(data => {
+      if (data.school !== school) throw new Error("Assignment changed. Reload the portal.");
+      if (controller.signal.aborted) return;
+      setSelected(id => data.games.some(g => g.id === id) ? id :
+        (data.games.find(g => g.state === "playing") ?? data.games[0])?.id ?? "");
+      setSchedule(data);
+      setError("");
+    }).catch(e => {
+      if (controller.signal.aborted) return;
+      setSchedule(undefined);
+      setError(e.name === "Error" ? e.message : "Could not load games. Please refresh.");
+    });
+    const recheck = () => setRevision(v => v + 1);
+    window.addEventListener("focus", recheck);
+    return () => {
+      window.removeEventListener("focus", recheck);
+      controller.abort();
+    };
+  }, [school, revision]);
+  const games = schedule?.games ?? [];
+  const game = games.find(g => g.id === selected);
+  return <section className="mt-8 min-w-0 rounded-2xl border border-white/10 bg-[#101827] p-5 wrap-anywhere sm:p-7">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h2 className="text-2xl font-bold">Game reports{schedule?.season ? " · Season " + schedule.season : ""}</h2>
+      <button className={button} onClick={refresh}>Refresh games</button>
+    </div>
+    {!game && <p className="mt-4" role="status">{error || (schedule ? "No games assigned for this season." : "Loading games…")}</p>}
+    {game && <>
+      <label className="mt-4 block">Assigned game
+        <select className={input} value={game.id} onChange={e => setSelected(e.target.value)}>
+          {games.map(g => <option key={g.id} value={g.id}>Week {g.week} · {g.away.name} at {g.home.name} · {labels[g.state]}</option>)}
+        </select>
+      </label>
+      <h3 className="mt-4 font-bold" role="status">{game.away.name} at {game.home.name} · {labels[game.state]}</h3>
+      <GameDetail key={game.id + ":" + game.version} game={game} refresh={refresh} />
+    </>}
+  </section>;
+}

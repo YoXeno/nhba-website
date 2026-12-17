@@ -61,7 +61,7 @@ export async function POST(request: Request) {
     const args = { p_access: rpcAccess(access), p_actor: actor, p_game: game };
     const { data: ctx, error } = await admin.rpc("result_command", { ...args, p_action: "context" });
     if (error) return databaseError(error);
-    if (["preview", "submit", "propose", "confirm", "start"].includes(action) &&
+    if (["preview", "submit"].includes(action) &&
         (!access.isHeadCoach || !access.school || !ctx.side)) return failure(403, "Assigned head coach required.");
     if (action === "context") {
       return reply({ state: ctx.state, version: ctx.version, home: ctx.home, away: ctx.away,
@@ -100,6 +100,8 @@ export async function POST(request: Request) {
       ...args, p_action: action, p_version: version, p_reason: reason ?? null,
       p_data: data, p_originals: originals, p_hash: digest([action, version, reason, data]),
     });
+    if (result.error?.message === "short_roster") return failure(409, "Each school needs five eligible players at tipoff.");
+    if (result.error?.message === "not_due") return failure(409, "Check the tipoff time and previous week's closure.");
     return result.error ? databaseError(result.error) : reply(result.data);
   });
 }

@@ -105,7 +105,11 @@ test("one season, weekly releases, immutable snapshots, review, corrections and 
   Object.assign(suspended,line(14,0));
   const files=[JSON.stringify(original)];
   const candidate=combineExports(files,snapshot);
-  await command(g.id,"submit",1,candidate,2,files);
+  const submitted = await command(g.id,"submit",1,candidate,2,files);
+  assert.equal(submitted.state,"disputed");
+  assert.equal((await command(g.id,"submit",1,candidate,2,files)).duplicate,true);
+  assert.equal((await run("select result from competition_games where id=$1",[g.id])).result,null);
+  assert.equal(Number((await run("select elo from season_teams where school=$1",[g.home])).elo),1500);
   await assert.rejects(command(g.id,"verify",2,{},2),{code:"42501"});
   const balance=async()=>(await run("select remaining::int from suspension_balance")).remaining;
   assert.equal(await balance(),2);
@@ -121,8 +125,12 @@ test("one season, weekly releases, immutable snapshots, review, corrections and 
   assert.equal(await rating(),1500);
   original.Home.Score=38;
   Object.assign(original.Home.Players[0],line(original.Home.Players[0].RobloxUserId,38));
+  // A clean correction must also stay unofficial until staff verify it.
+  original.Away.Players = original.Away.Players.filter(p => p.RobloxUserId !== "14");
   const revised=[JSON.stringify(original)];
-  await command(g.id,"correct",4,combineExports(revised,snapshot),1,revised);
+  assert.equal((await command(g.id,"correct",4,combineExports(revised,snapshot),1,revised)).state,"pending");
+  assert.equal((await run("select result from competition_games where id=$1",[g.id])).result,null);
+  assert.equal(await rating(),1500);
   assert.equal((await command(g.id,"verify",5)).state,"corrected");
   assert.equal(await rating(),1480);
   assert.equal(await balance(),1);
