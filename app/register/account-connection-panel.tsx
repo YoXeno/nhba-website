@@ -6,7 +6,6 @@ type AccountStatus = {
   signedIn: boolean;
   discordUsername: string | null;
   robloxUsername: string | null;
-  robloxDisplayName?: string | null;
   verified: boolean;
   roleSynced: boolean;
   eligible?: boolean;
@@ -37,6 +36,8 @@ const resultMessages: Record<string, string> = {
   exchange_unauthorized_client: "Roblox has not enabled this app for the requested sign-in flow. Check the app’s OAuth settings.",
   profile_error: "We could not read the Roblox profile. Please try again.",
   discord_required: "Reconnect Discord, then link your Roblox account again.",
+  link_conflict: "This NHBA account already has a different Roblox account. Contact league staff.",
+  link_failed: "We could not save your link. Please try again.",
   already_linked: "That Roblox account is already linked to another NHBA player.",
   role_pending: "Accounts linked. Join the NHBA Discord and retry server verification below.",
   verified: "Roblox and Discord are linked, and your server role is active.",
@@ -98,7 +99,7 @@ export default function AccountConnectionPanel({
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Discord verification could not be completed.");
       await refreshStatus();
-      setMessage("Discord verified. You are eligible to play.");
+      setMessage("Server role confirmed. You can now apply.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Discord verification could not be completed.");
     } finally {
@@ -116,7 +117,10 @@ export default function AccountConnectionPanel({
         </p>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      {process.env.NEXT_PUBLIC_DISCORD_INVITE && /^https:\/\/discord\.gg\/[A-Za-z0-9-]+$/.test(process.env.NEXT_PUBLIC_DISCORD_INVITE) && (
+        <a className="mb-5 inline-block font-bold underline" target="_blank" rel="noopener noreferrer" href={process.env.NEXT_PUBLIC_DISCORD_INVITE}>Join the NHBA Discord ↗</a>
+      )}
+      <div className="grid gap-3 wrap-anywhere sm:grid-cols-3">
         <div className="rounded-xl border border-white/10 bg-[#080d18] p-4">
           <p className="text-xs uppercase tracking-wide text-gray-500">Discord</p>
           <p className="mt-2 font-semibold">{loading ? "Checking…" : status.discordUsername ?? "Not connected"}</p>
@@ -127,7 +131,7 @@ export default function AccountConnectionPanel({
         </div>
         <div className="rounded-xl border border-white/10 bg-[#080d18] p-4">
           <p className="text-xs uppercase tracking-wide text-gray-500">NHBA server</p>
-          <p className="mt-2 font-semibold">{loading ? "Checking…" : status.eligible ? "Verified · Eligible" : "Verification needed"}</p>
+          <p className="mt-2 font-semibold">{loading ? "Checking…" : status.eligible ? "Verified for registration" : "Verification needed"}</p>
         </div>
       </div>
 

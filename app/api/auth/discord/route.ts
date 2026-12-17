@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase/server";
 
-export async function GET() {
+export async function GET(request: Request) {
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
   if (!siteUrl) {
     return NextResponse.json({ error: "Set NEXT_PUBLIC_SITE_URL before enabling Discord sign-in." }, { status: 503 });
@@ -19,7 +19,8 @@ export async function GET() {
   }
 
   const callbackUrl = new URL("/auth/callback", appOrigin);
-  callbackUrl.searchParams.set("next", "/register");
+  const next = new URL(request.url).searchParams.get("next");
+  callbackUrl.searchParams.set("next", next && ["/coach", "/staff", "/portal"].includes(next) ? next : "/register");
   const supabase = await createServerClient();
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: "discord",

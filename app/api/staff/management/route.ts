@@ -43,22 +43,22 @@ export async function GET() {
 
     const { admin } = auth;
 
-    const [schools, applications, signings, coaches] = await Promise.all([
+    const [schools, applications, signings, coaches, controls] = await Promise.all([
       admin.from("schools").select("*").order("name"),
-      admin.from("player_applications").select("*").order("created_at", { ascending: false }),
+      admin.from("player_applications").select("id,roblox_username,discord_user_id,school,grade,position,jersey_number,introduction,status,created_at").order("created_at", { ascending: false }),
       admin.from("team_signings").select("*").order("signed_at", { ascending: false }),
       admin.from("school_staff").select("*").eq("staff_role", "coach").order("school"),
+      admin.from("league_controls").select("operation,scope,enabled"),
     ]);
 
     const error =
       schools.error ||
       applications.error ||
       signings.error ||
-      coaches.error;
+      coaches.error || controls.error;
 
     if (error) {
-      console.error("STAFF DATABASE QUERY ERROR:", error);
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ error: "Staff data unavailable." }, { status: 503 });
     }
 
     const discordIds = [
@@ -76,26 +76,19 @@ export async function GET() {
       : { data: [], error: null };
 
     if (identityError) {
-      console.error("STAFF IDENTITY QUERY ERROR:", identityError);
-      return NextResponse.json({ error: identityError.message }, { status: 500 });
+      return NextResponse.json({ error: "Identity data unavailable." }, { status: 503 });
     }
 
     return NextResponse.json({
+      controls: controls.data ?? [],
       schools: schools.data ?? [],
       applications: applications.data ?? [],
       signings: signings.data ?? [],
       coaches: coaches.data ?? [],
       identities: identities ?? [],
     });
-  } catch (error) {
-    console.error("STAFF MANAGEMENT GET ERROR:", error);
-
-    return NextResponse.json(
-      {
-        error: error instanceof Error ? error.message : "Unknown server error",
-      },
-      { status: 500 },
-    );
+  } catch {
+    return NextResponse.json({ error: "Staff service unavailable." }, { status: 503 });
   }
 }
 
@@ -109,6 +102,10 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  if (request.headers.get("origin") !== new URL(request.url).origin ||
+      request.headers.get("content-type")?.split(";")[0] !== "application/json") {
+    return NextResponse.json({ error: "Invalid origin or request type." }, { status: 403 });
+  }
   const { admin, discordId } = auth;
 
   let body: Record<string, unknown>;
@@ -119,7 +116,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
   }
 
-  const action = body.action;
+  const action = body?.action;
+  if (action === "control" && body.operation === "registration" && typeof body.enabled === "boolean") {
+    const { error } = await admin.rpc("set_league_control", {
+      p_actor: discordId, p_operation: body.operation, p_scope: "league", p_enabled: body.enabled,
+    });
+    return error ? NextResponse.json({ error: "Unable to change registration." }, { status: 403 })
+      : NextResponse.json({ success: true });
+  }
 
   if (action === "update_school") {
     const id = String(body.id ?? "");
@@ -165,7 +169,7 @@ export async function POST(request: NextRequest) {
       .eq("id", id);
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
+      return NextResponse.json({ error: "School or coach update failed." }, { status: 400 });
     }
 
     return NextResponse.json({ success: true });
@@ -227,7 +231,7 @@ export async function POST(request: NextRequest) {
       .eq("id", id);
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
+      return NextResponse.json({ error: "School or coach update failed." }, { status: 400 });
     }
 
     return NextResponse.json({ success: true });
@@ -288,7 +292,7 @@ export async function POST(request: NextRequest) {
       );
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
+      return NextResponse.json({ error: "School or coach update failed." }, { status: 400 });
     }
 
     return NextResponse.json({ success: true });
@@ -310,64 +314,7 @@ export async function POST(request: NextRequest) {
       .eq("staff_role", "coach");
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
-    }
-
-    return NextResponse.json({ success: true });
-  }
-
-  if (action === "approve_application") {
-    const applicationId = String(body.application_id ?? "");
-
-    const { data: application } = await admin
-      .from("player_applications")
-      .select("id, auth_user_id, discord_user_id, school, status")
-      .eq("id", applicationId)
-      .maybeSingle();
-
-    if (!application || application.status !== "pending") {
-      return NextResponse.json({ error: "Pending application not found." }, { status: 404 });
-    }
-
-    let playerDiscordId = application.discord_user_id;
-
-    if (!playerDiscordId && application.auth_user_id) {
-      const { data: identity } = await admin
-        .from("player_identities")
-        .select("discord_user_id")
-        .eq("auth_user_id", application.auth_user_id)
-        .maybeSingle();
-
-      playerDiscordId = identity?.discord_user_id ?? null;
-    }
-
-    if (!playerDiscordId) {
-      return NextResponse.json({ error: "Player Discord identity not found." }, { status: 400 });
-    }
-
-    const { error } = await admin.rpc("sign_verified_player", {
-      p_actor_discord_id: discordId,
-      p_player_discord_id: playerDiscordId,
-      p_school: application.school,
-    });
-
-    if (error) {
-      const messages: Record<string, string> = {
-        coach_not_authorized: "Staff authorization failed.",
-        player_not_verified: "The player has not completed verification.",
-        pending_application_not_found: "The pending application could not be found.",
-        player_already_signed: "This player already has an active signing.",
-        invalid_school: "This school is not active.",
-      };
-
-      const message = Object.entries(messages).find(([key]) =>
-        error.message.includes(key),
-      )?.[1];
-
-      return NextResponse.json(
-        { error: message ?? error.message },
-        { status: 400 },
-      );
+      return NextResponse.json({ error: "School or coach update failed." }, { status: 400 });
     }
 
     return NextResponse.json({ success: true });
@@ -386,7 +333,7 @@ export async function POST(request: NextRequest) {
 
     if (error || !data) {
       return NextResponse.json(
-        { error: error?.message ?? "Pending application not found." },
+        { error: "Pending application could not be rejected." },
         { status: 400 },
       );
     }

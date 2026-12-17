@@ -31,7 +31,7 @@ export async function GET(request: Request) {
 
   const clientId = process.env.ROBLOX_CLIENT_ID;
   const redirectUri = process.env.ROBLOX_REDIRECT_URI;
-  if (!clientId || !redirectUri) {
+  if (!clientId || !process.env.ROBLOX_CLIENT_SECRET || redirectUri !== `${origin}/api/roblox/callback`) {
     return NextResponse.redirect(new URL("/register?account_error=roblox_setup", origin));
   }
 
@@ -63,7 +63,7 @@ export async function GET(request: Request) {
     path: "/",
     maxAge: 600,
   };
-  response.cookies.set(stateCookieName, state, cookieOptions);
+  response.cookies.set(stateCookieName, `${user.id}.${state}`, cookieOptions);
   response.cookies.set(verifierCookieName, verifier, cookieOptions);
   return response;
 }

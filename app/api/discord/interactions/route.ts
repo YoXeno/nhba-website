@@ -18,7 +18,8 @@ type Interaction = {
 
 function signatureIsValid(rawBody: string, signature: string | null, timestamp: string | null) {
   const publicKey = process.env.DISCORD_PUBLIC_KEY;
-  if (!publicKey || !signature || !timestamp || !/^\d+$/.test(timestamp)) return false;
+  if (!publicKey || !/^[a-f0-9]{64}$/i.test(publicKey) || !signature ||
+      !/^[a-f0-9]{128}$/i.test(signature) || !timestamp || !/^\d+$/.test(timestamp)) return false;
   const seconds = Number(timestamp);
   if (!Number.isFinite(seconds) || Math.abs(Date.now() - seconds * 1000) > 5 * 60 * 1000) return false;
 
@@ -48,60 +49,16 @@ async function getActiveSchools(search = ""): Promise<string[]> {
     if (search) query = query.ilike("name", `%${search}%`);
 
     const { data, error } = await query;
-    if (error) {
-      console.error("DISCORD SCHOOL LOOKUP ERROR:", error);
-      return [];
-    }
+    if (error) return [];
 
     return (data ?? []).map((school) => school.name);
-  } catch (error) {
-    console.error("DISCORD SCHOOL LOOKUP FAILED:", error);
+  } catch {
     return [];
   }
 }
 
 function reply(content: string) {
   return NextResponse.json({ type: 4, data: { content, flags: ephemeral } });
-}
-
-async function signPlayer(actorDiscordId: string, playerDiscordId: string, school: string) {
-  try {
-    const admin = createAdminClient();
-    const { data, error } = await admin.rpc("sign_verified_player", {
-      p_actor_discord_id: actorDiscordId,
-      p_player_discord_id: playerDiscordId,
-      p_school: school,
-    });
-
-    if (error) {
-      if (error.message.includes("coach_not_authorized")) return "You are not authorized to sign players for that school.";
-      if (error.message.includes("player_not_verified")) return "That member has not linked Roblox and Discord and completed NHBA verification.";
-      if (error.message.includes("pending_application_not_found")) return "That player has no pending application for this school. Ask them to register on the website first.";
-      if (error.message.includes("player_already_signed")) return "That player is already signed to a team.";
-      return "The NHBA signing service is unavailable. Please try again later.";
-    }
-
-    if (typeof data !== "string") return "The NHBA signing service returned an invalid result.";
-    return `✅ ${data} is now signed to **${school}**.`;
-  } catch {
-    return "The NHBA signing service is not configured yet.";
-  }
-}
-
-async function finishDiscordResponse(interaction: Interaction, content: string) {
-  const applicationId = process.env.DISCORD_APPLICATION_ID ?? interaction.application_id;
-  if (!applicationId || !interaction.token) return;
-  const url = `https://discord.com/api/v10/webhooks/${encodeURIComponent(applicationId)}/${encodeURIComponent(interaction.token)}/messages/@original`;
-  try {
-    await fetch(url, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content }),
-      cache: "no-store",
-    });
-  } catch {
-    // The signing record is authoritative even if Discord cannot refresh the response.
-  }
 }
 
 export async function POST(request: Request) {
@@ -158,27 +115,5 @@ export async function POST(request: Request) {
     return reply("Choose an active school from the NHBA directory.");
   }
 
-  const applicationId = process.env.DISCORD_APPLICATION_ID ?? interaction.application_id;
-  if (!applicationId || !interaction.id || !interaction.token) {
-    return reply("The NHBA signing command is not configured yet.");
-  }
-
-  const callbackUrl = `https://discord.com/api/v10/interactions/${encodeURIComponent(interaction.id)}/${encodeURIComponent(interaction.token)}/callback`;
-  let deferred: Response;
-  try {
-    deferred = await fetch(callbackUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type: 5, data: { flags: ephemeral } }),
-      cache: "no-store",
-    });
-  } catch {
-    return reply("Discord could not start the signing request. Please try again.");
-  }
-
-  if (!deferred.ok) return reply("Discord could not start the signing request. Please try again.");
-
-  const content = await signPlayer(actorDiscordId, playerDiscordId, school);
-  await finishDiscordResponse(interaction, content);
-  return new Response(null, { status: 202 });
+  return reply("Direct signing is disabled. Players must accept an offer to join a roster.");
 }

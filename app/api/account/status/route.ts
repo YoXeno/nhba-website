@@ -16,7 +16,7 @@ export async function GET() {
     const admin = createAdminClient();
     const { data, error: lookupError } = await admin
       .from("player_identities")
-      .select("discord_username,roblox_username,roblox_display_name,verified_at,discord_role_synced_at")
+      .select("discord_username,roblox_username,verified_at,discord_role_synced_at")
       .eq("auth_user_id", user.id)
       .maybeSingle();
 
@@ -28,7 +28,6 @@ export async function GET() {
         signedIn: true,
         discordUsername: data?.discord_username ?? null,
         robloxUsername: data?.roblox_username ?? null,
-        robloxDisplayName: data?.roblox_display_name ?? null,
         verified: linked,
         roleSynced,
         eligible: linked && roleSynced,

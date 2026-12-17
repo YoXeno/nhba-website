@@ -23,7 +23,7 @@ export default async function CoachLoginPage() {
             No official coaching assignment was found for this account. Contact NHBA administration.
           </p>
         ) : (
-          <a href="/api/auth/discord" className="mt-7 block rounded-lg bg-[#5865F2] px-5 py-3 text-center text-sm font-bold">
+          <a href="/api/auth/discord?next=/coach" className="mt-7 block rounded-lg bg-[#5865F2] px-5 py-3 text-center text-sm font-bold">
             Continue with Discord
           </a>
         )}

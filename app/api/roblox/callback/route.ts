@@ -60,20 +60,20 @@ export async function GET(request: Request) {
   const expectedState = cookieStore.get(stateCookieName)?.value;
   const codeVerifier = cookieStore.get(verifierCookieName)?.value;
 
-  if (!code || !returnedState || !expectedState || returnedState !== expectedState || !codeVerifier) {
+  if (!code || !returnedState || !expectedState || !expectedState.endsWith(`.${returnedState}`) || !codeVerifier) {
     return redirectToRegister(origin, "state_error");
   }
 
   const clientId = process.env.ROBLOX_CLIENT_ID;
   const clientSecret = process.env.ROBLOX_CLIENT_SECRET;
   const redirectUri = process.env.ROBLOX_REDIRECT_URI;
-  if (!clientId || !clientSecret || !redirectUri) {
+  if (!clientId || !clientSecret || redirectUri !== `${origin}/api/roblox/callback`) {
     return redirectToRegister(origin, "setup_error");
   }
 
   const supabase = await createServerClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) {
+  if (authError || !user || expectedState !== `${user.id}.${returnedState}`) {
     return redirectToRegister(origin, "discord_required");
   }
 
@@ -90,7 +90,7 @@ export async function GET(request: Request) {
         redirect_uri: redirectUri,
         code_verifier: codeVerifier,
       }),
-      cache: "no-store",
+      redirect: "error", signal: AbortSignal.timeout(8000), cache: "no-store",
     });
   } catch {
     return redirectToRegister(origin, "exchange_error");
@@ -122,7 +122,7 @@ export async function GET(request: Request) {
   try {
     profileResponse = await fetch("https://apis.roblox.com/oauth/v1/userinfo", {
       headers: { Authorization: `Bearer ${accessToken}` },
-      cache: "no-store",
+      redirect: "error", signal: AbortSignal.timeout(8000), cache: "no-store",
     });
   } catch {
     return redirectToRegister(origin, "profile_error");
@@ -132,23 +132,19 @@ export async function GET(request: Request) {
 
   let robloxUserId: string;
   let robloxUsername: string;
-  let robloxDisplayName: string;
   try {
     const profile: unknown = await profileResponse.json();
     const record = profile as Record<string, unknown>;
     const id = record.sub;
     const username = record.preferred_username;
-    const displayName = record.name ?? record.nickname ?? username;
     if (
       typeof id !== "string" || !/^\d+$/.test(id) ||
-      typeof username !== "string" || username.length < 1 || username.length > 32 ||
-      typeof displayName !== "string" || displayName.length < 1 || displayName.length > 50
+      typeof username !== "string" || username.length < 1 || username.length > 32
     ) {
       return redirectToRegister(origin, "profile_error");
     }
     robloxUserId = id;
     robloxUsername = username;
-    robloxDisplayName = displayName;
   } catch {
     return redirectToRegister(origin, "profile_error");
   }
@@ -156,7 +152,7 @@ export async function GET(request: Request) {
   const admin = createAdminClient();
   const { data: identity, error: identityError } = await admin
     .from("player_identities")
-    .select("discord_user_id")
+    .select("discord_user_id,roblox_user_id,linked_at")
     .eq("auth_user_id", user.id)
     .maybeSingle();
 
@@ -164,27 +160,34 @@ export async function GET(request: Request) {
     return redirectToRegister(origin, "discord_required");
   }
 
+  if (identity.roblox_user_id && identity.roblox_user_id !== robloxUserId) {
+    return redirectToRegister(origin, "link_conflict");
+  }
   const now = new Date().toISOString();
-  const { error: linkError } = await admin
+  const link = admin
     .from("player_identities")
     .update({
       roblox_user_id: robloxUserId,
       roblox_username: robloxUsername,
-      roblox_display_name: robloxDisplayName,
-      linked_at: now,
+      linked_at: identity.linked_at ?? now,
       verified_at: now,
       discord_role_synced_at: null,
     })
     .eq("auth_user_id", user.id);
 
-  if (linkError) return redirectToRegister(origin, "already_linked");
+  const { error: linkError } = await (identity.roblox_user_id
+    ? link.eq("roblox_user_id", robloxUserId)
+    : link.is("roblox_user_id", null))
+    .eq("discord_user_id", identity.discord_user_id).select("auth_user_id").single();
+  if (linkError) return redirectToRegister(origin, linkError.code === "23505" ? "already_linked" : "link_failed");
 
   const roleResult = await grantVerifiedPlayerRole(identity.discord_user_id);
   if (roleResult.ok) {
-    await admin
+    const { error } = await admin
       .from("player_identities")
       .update({ discord_role_synced_at: new Date().toISOString() })
-      .eq("auth_user_id", user.id);
+      .eq("auth_user_id", user.id).eq("roblox_user_id", robloxUserId).select("auth_user_id").single();
+    if (error) return redirectToRegister(origin, "role_pending");
   }
 
   return redirectToRegister(origin, roleResult.ok ? "verified" : "role_pending");
