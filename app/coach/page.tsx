@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getPortalAccess } from "@/lib/portal-access";
+import CoachRosterPanel from "./roster-panel";
 
 export const instant = false;
 
@@ -10,7 +11,7 @@ export default async function CoachPage() {
 
   if (!access.signedIn) redirect("/coach/login");
 
-  if (!access.isCoach || !access.school) {
+  if (!access.isCoach || !access.school || !access.discordId) {
     return (
       <main className="min-h-screen bg-[#080d18] p-8 text-white">
         <h1 className="text-3xl font-black">Access Denied</h1>
@@ -23,12 +24,9 @@ export default async function CoachPage() {
   }
 
   const sections = [
-    ["Team Roster", "View your officially signed players."],
-    ["Applications", "Review player registration applications."],
     ["Schedule", "View your school's weekly matchups."],
     ["Game Submissions", "Submit official game results and statistics."],
     ["Team Statistics", "Review player and team performance."],
-    ["Transfers & Releases", "Manage permitted roster transactions."],
   ];
 
   return (
@@ -40,6 +38,8 @@ export default async function CoachPage() {
           <p className="text-sm text-gray-400">Assigned School</p>
           <h2 className="mt-2 text-2xl font-black">{access.school}</h2>
         </div>
+
+        <CoachRosterPanel />
 
         <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {sections.map(([title, description]) => (

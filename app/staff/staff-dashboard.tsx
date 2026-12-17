@@ -28,7 +28,7 @@ type Application = {
 
 type Signing = {
   id: string;
-  player_auth_user_id: string;
+  username: string | null;
   school: string;
   status: string;
   signed_at: string;
@@ -41,13 +41,13 @@ type Coach = {
 };
 
 type Identity = {
-  auth_user_id: string;
   discord_user_id: string;
   discord_username: string;
   roblox_username: string | null;
 };
 
 type DashboardData = {
+  candidates: { applicant: string; school: string; head: boolean }[];
   controls: { operation: string; scope: string; enabled: boolean }[];
   schools: School[];
   applications: Application[];
@@ -57,6 +57,7 @@ type DashboardData = {
 };
 
 const emptyData: DashboardData = {
+  candidates: [],
   controls: [],
   schools: [],
   applications: [],
@@ -73,6 +74,7 @@ const buttonClass =
 
 export default function StaffDashboard() {
   const [data, setData] = useState<DashboardData>(emptyData);
+  const [scope, setScope] = useState("league");
   const [section, setSection] = useState("Overview");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -128,7 +130,7 @@ export default function StaffDashboard() {
 
       if (!response.ok) throw new Error(result.error ?? "Action failed.");
 
-      await refreshData("Changes saved successfully.");
+      await refreshData(result.message ?? "Changes saved successfully.");
       return true;
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Action failed.");
@@ -154,12 +156,6 @@ export default function StaffDashboard() {
     const division = window.prompt("Division (I or II):", school.division);
     if (division === null) return;
 
-    const discordRoleId = window.prompt(
-      "School Discord role ID (leave blank if not configured):",
-      school.discord_role_id ?? "",
-    );
-    if (discordRoleId === null) return;
-
     await performAction({
       action: "update_school",
       id: school.id,
@@ -167,7 +163,6 @@ export default function StaffDashboard() {
       state,
       region,
       division,
-      discord_role_id: discordRoleId,
     });
   }
 
@@ -259,6 +254,20 @@ export default function StaffDashboard() {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h2 className="text-xl font-bold">League Operations</h2>
+                    <div className="mt-4 flex flex-wrap gap-3">
+                      <button className={buttonClass} disabled={busy} onClick={() => void performAction({ action: "syncschools" })}>Match Discord school roles</button>
+                      <select className={inputClass} aria-label="Roster control scope" value={scope} onChange={e => setScope(e.target.value)}>
+                        <option value="league">Entire league</option><option value="I">Division I</option><option value="II">Division II</option>
+                        {data.schools.map(s => <option key={s.id} value={"school:" + s.id}>{s.name}</option>)}
+                      </select>
+                      {["recruitment", "release"].map(operation => {
+                        const enabled = data.controls.find(c => c.scope === scope && c.operation === operation)?.enabled ?? scope !== "league";
+                        return <button key={operation} disabled={busy} className={buttonClass} onClick={() => {
+                          if (window.confirm("Change " + operation + " for the selected scope?")) void performAction({ action: "control", operation, scope, enabled: !enabled });
+                        }}>{enabled ? "Disable" : "Enable"} {operation}</button>;
+                      })}
+                      <p className="text-sm text-gray-300">A league or division closure overrides school permissions. Registration is league-wide.</p>
+                    </div>
                     {registrationOpen !== undefined && (
                       <button disabled={busy} className={buttonClass + " mt-4"} onClick={() => {
                         if (window.confirm(registrationOpen ? "Close player applications?" : "Open player applications to verified members?")) {
@@ -453,7 +462,21 @@ export default function StaffDashboard() {
               </p>
 
               <div className="mt-5 rounded-2xl border border-white/10 bg-[#101827] p-6">
-                <h3 className="font-bold">Assign a Coach</h3>
+                <h3 className="font-bold">Coaching requests</h3>
+                {!data.candidates.length && <p className="mt-2 text-gray-300">No pending requests.</p>}
+                {data.candidates.map(c => (
+                  <div className="my-4 flex flex-wrap items-center gap-3" key={c.applicant + c.school}>
+                    <span>{identityName(c.applicant)} · {c.school} · {c.head ? "Head" : "Assistant"}</span>
+                    {["assign_coach", "decline_coach"].map(action => (
+                      <button key={action} disabled={busy} className={buttonClass} onClick={() => {
+                        if (window.confirm("Confirm this coaching decision?")) void performAction({
+                          action, school: c.school, discord_user_id: c.applicant, is_head_coach: c.head,
+                        });
+                      }}>{action === "assign_coach" ? "Appoint" : "Decline"}</button>
+                    ))}
+                  </div>
+                ))}
+                <h3 className="mt-6 font-bold">Assign a Coach</h3>
 
                 <form
                   className="mt-4 grid gap-3 md:grid-cols-2"
@@ -564,22 +587,9 @@ export default function StaffDashboard() {
                     className="flex flex-wrap justify-between gap-3 rounded-xl border border-white/10 bg-[#101827] p-5"
                   >
                     <div>
-                      {(() => {
-                        const player = data.identities.find(
-                          (identity) => identity.auth_user_id === signing.player_auth_user_id,
-                        );
-                        return (
-                          <>
-                            <p className="font-bold">
-                              {player?.roblox_username ?? player?.discord_username ?? "Player identity unavailable"}
-                            </p>
-                            <p className="mt-1 text-sm text-gray-400">{signing.school}</p>
-                            <p className="mt-1 text-xs text-gray-500">
-                              Signed {new Date(signing.signed_at).toLocaleDateString()}
-                            </p>
-                          </>
-                        );
-                      })()}
+                      <p className="font-bold">{signing.username ?? "Identity unavailable"}</p>
+                      <p className="mt-1 text-sm text-gray-400">{signing.school}</p>
+                      <p className="mt-1 text-xs text-gray-500">Signed {new Date(signing.signed_at).toLocaleDateString()}</p>
                     </div>
                     <span className="h-fit rounded-full bg-green-500/10 px-3 py-1 text-xs font-bold text-green-400">
                       ACTIVE SIGNING

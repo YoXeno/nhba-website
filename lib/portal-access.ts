@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 export type PortalAccess = {
   signedIn: boolean;
+  discordId: string | null;
   isStaff: boolean;
   isCoach: boolean;
   school: string | null;
@@ -15,6 +16,7 @@ export type PortalAccess = {
 export async function getPortalAccess(): Promise<PortalAccess> {
   const denied: PortalAccess = {
     signedIn: false,
+    discordId: null,
     isStaff: false,
     isCoach: false,
     school: null,
@@ -34,7 +36,7 @@ export async function getPortalAccess(): Promise<PortalAccess> {
     .eq("auth_user_id", user.id)
     .maybeSingle();
 
-  if (!identity?.discord_user_id) {
+  if (!identity?.discord_user_id || !user.identities?.some(i => i.provider === "discord" && i.id === identity.discord_user_id)) {
     return { ...denied, signedIn: true };
   }
 
@@ -58,6 +60,7 @@ export async function getPortalAccess(): Promise<PortalAccess> {
 
   return {
     signedIn: true,
+    discordId,
     isStaff: Boolean(staff),
     isCoach: Boolean(coach),
     school: coach?.school ?? null,
