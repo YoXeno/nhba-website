@@ -46,7 +46,7 @@ function fixture({ errors = {}, useRealSync = false, saveError = null, readBack 
         player_identities: [{discord_user_id:actor,linked_at:"2026-12-09T06:00:00Z",verified_at:"2026-12-13T06:00:00Z"}],
       };
       const query = { data: rows[table] ?? [], error: errors[table] ?? null };
-      for (const method of ["select", "eq", "in", "or", "order", "limit", "insert", "update", "maybeSingle"]) {
+      for (const method of ["range", "not", "contains", "select", "eq", "in", "or", "order", "limit", "insert", "update", "maybeSingle"]) {
         query[method] = () => query;
       }
       return query;
@@ -139,7 +139,7 @@ function fixture({ errors = {}, useRealSync = false, saveError = null, readBack 
       "x-signature-timestamp": timestamp, "x-signature-ed25519": signature.toString("hex"),
     } : {});
   }
-  return { request, discord, calls, schools, grant(next) { roles = next; calls.length = 0; } };
+  return { load, request, discord, calls, schools, grant(next) { roles = next; calls.length = 0; } };
 }
 
 test("staff endpoints reauthorize a signed-in account and reserve registration changes for leadership", async () => {
@@ -345,4 +345,52 @@ test("match reports missing RPC, checks all 32 persisted IDs, and refuses stale 
   f.schools.pop();
   assert.equal((await f.request("staff/management",action)).status,409);
   assert.ok(!f.calls.includes("save_school_roles"));
+});
+
+test("public games hide submissions, aggregate approved lines and replace corrected totals", async () => {
+  const {fields} = await import("../lib/results/box-score.ts");
+  const line = { ...Object.fromEntries(fields.map(k=>[k,0])), player:id, username:"TestGuard", side:"home",
+    roblox:"secret", ThreesMade:1, ThreesAttempted:2, PlusMinus:-1 };
+  const season = { season:1 };
+  const row = { ...season, id, week:1, stage:"regular", home:"0", away:"1", state:"proposed",
+    tipoff:"2026-01-01T00:00:00Z", completed_at:"2026-01-02T01:00:00Z", candidate:"secret", roster:"secret",
+    result:{ home:3, away:2, lines:[line], kind:"played" } };
+  const f=fixture({competition:{tables:{competition_games:[row], competition_seasons:season}}});
+  f.schools.forEach((s,i)=>Object.assign(s,{slug:"s"+i,region:"South",division:i?"II":"I"}));
+  const get = async (suffix="") => {
+    const response = await f.load("@/app/api/games/route").GET(new Request(origin+"/api/games"+suffix));
+    assert.equal(response.status,200);
+    const json=await response.json();
+    assert.doesNotMatch(JSON.stringify(json),/secret|discord|roblox|roster|candidate/i);
+    return json.items[0];
+  };
+  const stats = () => get("?view=stats");
+  assert.equal((await get()).tipoff,null);
+  for (const state of ["playing","pending","disputed","rejected"]) {
+    row.state=state;
+    assert.equal((await get()).score,null);
+    assert.deepEqual(await stats(),{players:[],teams:[]});
+  }
+  row.state="verified";
+  assert.equal((await get()).score.lines,undefined);
+  assert.equal((await get("?game="+id)).score.lines[0].points,3);
+  assert.equal((await stats()).players[0].totals.PlusMinus,-1);
+  assert.equal((await stats()).teams[0].wins,1);
+  assert.equal((await get("?view=stats&division=Division+II")).players.length,0);
+  row.state="corrected";
+  line.ThreesMade=2;
+  row.result.home=6;
+  assert.equal((await stats()).players[0].totals.points,6);
+  const model=f.load("@/lib/results/public");
+  const {items}=await model.games({player:id});
+  const career=model.career([...items,{...items[0],season:2}],id);
+  assert.equal(career.log.length,2);
+  assert.equal(career.totals.points,12);
+  assert.equal(model.career(items,"missing"),null);
+  row.state="forfeited";
+  row.result.kind="ffl";
+  assert.deepEqual((await stats()).players,[]);
+  assert.equal((await stats()).teams[1].losses,1);
+  row.state="disputed";
+  assert.deepEqual((await stats()).teams,[]);
 });
