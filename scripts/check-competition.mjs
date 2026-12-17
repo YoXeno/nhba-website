@@ -70,7 +70,7 @@ test("one season, weekly releases, immutable snapshots, review, corrections and 
   const start=`select start_competition('${JSON.stringify(leader)}',md5('1')::uuid,1)`;
   await assert.rejects(run(`select start_competition('${JSON.stringify(leader)}',md5('2')::uuid,1)`),{code:"42501"});
   await run(start);
-  const ranks=()=>sql("select school,start_rank,division from season_teams join schools on school=id order by start_rank");
+  const ranks=()=>sql("select school,start_rank,division,region from season_teams join schools on school=id order by start_rank");
   const initial=await ranks();
   await run(start);
   assert.deepEqual(await ranks(),initial);
@@ -78,6 +78,13 @@ test("one season, weekly releases, immutable snapshots, review, corrections and 
   initial.forEach((s,i)=>assert.equal(s.division,i<16?"I":"II"));
   const games=await sql("select * from competition_games order by week,id");
   assert.equal(games.length,224);
+  const regions=new Map(initial.map(s=>[s.school,s.region]));
+  for (const game of games) assert.equal(regions.get(game.home),regions.get(game.away));
+  for (let week=1;week<=14;week++) {
+    const round=games.filter(g=>g.week===week);
+    assert.equal(round.length,16);
+    assert.equal(new Set(round.flatMap(g=>[g.home,g.away])).size,32);
+  }
   for (const school of initial) {
     const own=games.filter(g=>g.home===school.school || g.away===school.school);
     assert.equal(new Set(own.map(g=>g.week)).size,14);

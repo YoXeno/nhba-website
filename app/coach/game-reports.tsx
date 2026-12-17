@@ -14,7 +14,7 @@ type Game = {
   rejection: string | null; duration?:number; segmentQuarters?:number[]; complete: boolean; review: boolean; quarters: number;
   violations: Side[]; choice: "ffl" | "replay" | null;
 };
-type Schedule = { school: string | null; season: number | null; games: Game[] };
+type Schedule = { initialize?:number; nextWeek?:number; school: string | null; season: number | null; games: Game[] };
 type Event = { version: number; action: string; state: string; created_at: string; reason: string | null };
 const labels = {
   assigned: "Assigned", proposed: "Time proposed", scheduled: "Scheduled", playing: "Ready to report",
@@ -25,8 +25,8 @@ const labels = {
 const button = "min-h-11 rounded-lg border border-white/20 bg-white/5 px-4 py-2 font-bold disabled:opacity-50";
 const input = "min-h-11 w-full min-w-0 rounded-lg border border-white/20 bg-[#080d18] p-3";
 
-async function results<T>(body: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
-  const response = await fetch("/api/results", {
+async function results<T>(body: Record<string, unknown>, signal?: AbortSignal, url = "/api/results"): Promise<T> {
+  const response = await fetch(url, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     cache: "no-store", signal: signal ?? AbortSignal.timeout(30000),
   });
@@ -227,6 +227,36 @@ function GameDetail({ game, refresh, staff }: { game: Game; refresh: () => void;
   </div>;
 }
 
+function SeasonActions({schedule,refresh}:{schedule:Schedule;refresh:()=>void}) {
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const season=schedule.initialize ?? schedule.season;
+  const week=schedule.nextWeek;
+  if (!season || (!schedule.initialize && !week)) return null;
+  const label=schedule.initialize ? "Generate season "+season : "Close week "+week;
+  const warning=schedule.initialize
+    ? "Publish the opening rankings and assign 224 regional games for season "+season+"? This creates the live season."
+    : "Close week "+week+" of season "+season+" and publish rankings? All results through this week must be official.";
+  async function apply() {
+    if (busy || !window.confirm(warning)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await results({action:schedule.initialize ? "initialize" : "close",season,week},undefined,"/api/competition");
+      refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Refresh before retrying.");
+    } finally { setBusy(false); }
+  }
+  return <div className="mt-4 space-y-2">
+    <p className="text-sm text-slate-300">{schedule.initialize
+      ? "Leadership · 14 rounds per school. Coaches agree on tipoff times."
+      : "Leadership · Closing a completed week publishes the rankings."}</p>
+    <button disabled={busy} className={button} onClick={apply}>{label}</button>
+    {error && <p role="alert">{error}</p>}
+  </div>;
+}
+
 export default function GameReports({ school }: { school: string | null }) {
   const [schedule, setSchedule] = useState<Schedule>();
   const [selected, setSelected] = useState("");
@@ -266,6 +296,7 @@ export default function GameReports({ school }: { school: string | null }) {
       <h2 className="text-2xl font-bold">Game reports{schedule?.season ? " · Season " + schedule.season : ""}</h2>
       <button className={button} onClick={refresh}>Refresh games</button>
     </div>
+    {school === null && schedule && <SeasonActions schedule={schedule} refresh={refresh} />}
     {!game && <p className="mt-4" role="status">{error || (schedule ? "No game reports available for this season." : "Loading games…")}</p>}
     {game && <>
       <label className="mt-4 block">{school ? "Assigned game" : "Select a report"}

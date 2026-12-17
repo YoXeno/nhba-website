@@ -29,7 +29,13 @@ export async function POST(request: Request) {
       const team = schools.data.find(s => s.name === access.school && s.is_active && s.discord_role_id === access.schoolRoleId);
       if (!staff && !team) return failure(403, "School assignment changed.");
       const name = staff ? null : team?.name;
-      if (!season.data) return reply({ school: name, season: null, games: [] });
+      const leadership = staff && access.isLeadership;
+      if (!season.data) {
+        if (!leadership) return reply({ school:name, season:null, games:[] });
+        const last = await admin.from("competition_seasons").select("season").order("season",{ascending:false}).limit(1).maybeSingle();
+        if (last.error) return failure(503,"Season history unavailable.");
+        return reply({ school:name, season:null, games:[], initialize:(last.data?.season ?? 0)+1 });
+      }
       const { season: number, closed_week } = season.data;
       const query = admin.from("competition_games")
         .select("id,week,stage,home,away,tipoff,proposed_by,version,state,candidate,result,rejection_note,choice")
@@ -57,7 +63,7 @@ export async function POST(request: Request) {
           report: report ? boxScore(report) : null,
         };
       });
-      return reply({ school: name, season: number, games });
+      return reply({ school: name, season: number, games, nextWeek:leadership ? closed_week+1 : undefined });
     }
     if (typeof game !== "string" || !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(game) ||
         typeof action !== "string" || !actions.has(action) ||

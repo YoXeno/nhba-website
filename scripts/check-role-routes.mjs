@@ -410,3 +410,18 @@ test("public games hide submissions, aggregate approved lines and replace correc
   row.state="disputed";
   assert.deepEqual((await stats()).teams,[]);
 });
+
+test("season generation and manual closure are restricted to leadership",async()=>{
+  const f=fixture({competition:{tables:{competition_seasons:null,competition_games:[]}}});
+  const body={action:"initialize",season:1};
+  f.grant({isStaff:true});
+  assert.equal((await f.request("competition",body)).status,403);
+  assert.equal((await f.request("competition",{...body,action:"close",week:1})).status,403);
+  assert.ok(!f.calls.includes("start_competition"));
+  f.grant(leader);
+  assert.equal((await f.request("competition",body)).status,200);
+  assert.ok(f.calls.includes("start_competition"));
+  assert.equal((await f.request("competition",{...body,action:"close",week:0})).status,400);
+  assert.equal((await f.request("competition",{...body,action:"close",week:1})).status,200);
+  assert.ok(f.calls.includes("close_competition_week"));
+});
