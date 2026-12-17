@@ -1,18 +1,18 @@
 # Discord and Roblox account linking
 
-This adds three connected features:
+The website connects three steps.
 
 - Players sign in with Discord and link their Roblox account through Roblox's official authorization page.
-- After both accounts are linked, the website asks the NHBA bot to assign the **NHBA Verified** Discord role. That role marks a player as eligible to play.
-- Coaches use `/sign` in Discord to add a verified player to their school's roster. The bot checks the coach's school access and writes the signing to Supabase.
+- After both accounts are linked, the website asks the NHBA bot to assign the **Eligible** Discord role. Registration checks that role. Game eligibility also depends on the roster and suspension rules.
+- Head coaches can offer applicants a roster spot through the coach portal or, when configured, Discord's `/sign` command. A player joins the roster by accepting the offer within 48 hours.
 
 The registration form still collects the requested school, grade, position, jersey number, and introduction. The Roblox username is taken from the verified Roblox account instead of typed by the player.
 
 ## 1. Update Supabase
 
-In Supabase, open **SQL Editor** and run:
+Production already has the identity, registration, recruitment and authorization migrations. See the [release record](docs/registration-release.md) before planning database changes. Do not replay migrations on production.
 
-`supabase/migrations/202612070002_discord_roblox_identity.sql`
+For a new environment with the prerequisite tables, start the identity setup with `supabase/migrations/202612070002_discord_roblox_identity.sql`.
 
 Then run `supabase/migrations/202612070003_grant_server_identity_access.sql` to give the server key the read and write access needed to save account links. The table stays unavailable to anonymous and signed-in browser roles.
 
@@ -43,8 +43,8 @@ Roblox currently requires an account age of 13 or older to authorize OAuth apps.
 1. In the Discord application, open **Bot** and create the bot if needed. Copy its token.
 2. In **OAuth2 → URL Generator**, select `bot` and `applications.commands`.
 3. Grant the bot **Manage Roles** only; invite it to the NHBA server with the generated link.
-4. Create a server role named **NHBA Verified**. Place that role below the bot's highest role in the server's role list.
-5. Copy the Application ID, Public Key, Bot Token, NHBA Server ID, and NHBA Verified role ID into `.env.local` using `.env.example` as the key list.
+4. Check that the existing **Eligible** role is below the bot's highest role. The website checks the exact ID in `lib/discord-policy.ts`. A new role with the same name will fail verification.
+5. Copy the Application ID, Public Key, Bot Token, NHBA Server ID, and Eligible role ID into `.env.local` using `.env.example` as the key list. Set `DISCORD_VERIFIED_ROLE_ID` to the Eligible role ID.
 
 Never put `SUPABASE_SECRET_KEY`, `ROBLOX_CLIENT_SECRET`, or `DISCORD_BOT_TOKEN` in a `NEXT_PUBLIC_` variable or paste them into chat. The Supabase secret key is only used by server routes and the Discord command handler.
 
@@ -74,7 +74,7 @@ The server checks the NHBA guild and role IDs in `lib/discord-policy.ts` on each
 
 ### Before opening recruitment
 
-1. Review the pending migrations through `discord_authorization` and coordinate the app rollout with the new RPC signatures. The migration leaves registration settings unchanged and preserves historical rows.
+1. Confirm the database has the migrations through `discord_authorization` and the app uses the matching RPC signatures. Check the current registration setting separately.
 2. Enable **Server Members Intent** for the existing NHBA bot in the Discord Developer Portal. Confirm the bot can list guild members. If the scan fails, coach access is denied. Staff can still authenticate through an individual membership lookup.
 3. A linked Founder or Overseer can use the Staff dashboard or `/syncschools` to match the 32 school roles. Check all reported conflicts. This operation saves mappings in Supabase without creating, renaming or deleting Discord roles.
 4. Refresh **Staff → Coaches** to check the current assignments. Correct any missing or conflicting roles in Discord. The server records changes on successful scans. Past assignments remain in history and never grant access on their own.

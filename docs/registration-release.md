@@ -1,6 +1,15 @@
 # NHBA registration release review
 
-**Keep registration, recruitment and release closed throughout this rollout.** Production is the NHBA Vercel project and Supabase project `yhpiyasyhmrkkrzizzsc`. PR #13 changes the server RPC signatures. Coordinate the database release with the app deployment in one maintenance window.
+## Production verification on December 17, 2026
+
+Vercel deployed PR #13 at `d6f1528`. Supabase project `yhpiyasyhmrkkrzizzsc` recorded the four files below as one migration, `20261217083728_results_intake_recruitment_official_k40_discord_authorization`. **Do not replay those files on production.**
+
+- The release plan called for closed controls. At verification, both `/api/registration` and the database showed registration **open**. Recruitment and releases were closed. Terms and Privacy still showed pending approval. Leadership should confirm the registration setting and resolve the remaining policy decisions.
+- All 32 active schools had distinct mappings. The sync audit entry was present. The new server signature was executable by the service role. Browser access and the legacy server signature were disabled.
+- The designated Atascocita account matched its Discord provider and had a verified Roblox link. The live Discord scan found one mapped school, the Head Coach role and no conflict. The database coach check allowed Atascocita and rejected the other 31 school role IDs. The public roster listed a coach. An authenticated browser check of the private roster is still pending.
+- Discord had a guild `/sign` command. The HTTP interactions URL was unset and `/syncschools` was absent. The Staff dashboard can sync school mappings independently.
+
+The checks were read-only. Recheck the live controls before relying on this snapshot.
 
 ## Findings before rollout
 
@@ -10,9 +19,9 @@
 - All four linked identities matched their Discord providers and had verified Roblox links and the configured Eligible role. Three held a leadership role and none held Head Coach. This aggregate check does not establish a successful browser login.
 - The bot policy URLs already point to the production Legal Center. The bot has a guild `/sign` registration. The HTTP interactions endpoint was unset and `/syncschools` was absent. The website's Staff sync action uses the same server checks and can operate independently.
 
-## Production migration sequence for approval
+## Applied migration sequence
 
-The ledger contains `20261217012331_registration_safety`. That change is the existing local `20261217010812_registration_safety.sql`. The earlier foundation tables and schools already exist despite the incomplete ledger. **Do not replay these files, reseed schools, or run an unfiltered database push.** Review only these four files in `supabase/migrations`, in order.
+The ledger contains `20261217012331_registration_safety`. That change is the existing local `20261217010812_registration_safety.sql`. The earlier foundation tables and schools already exist despite the incomplete ledger. **Do not replay these files, reseed schools, or run an unfiltered database push.** The local upgrade test uses these four files in `supabase/migrations` in order.
 
 | Order | File | Dependency and effect |
 | --- | --- | --- |
@@ -23,7 +32,7 @@ The ledger contains `20261217012331_registration_safety`. That change is the exi
 
 The local upgrade test applies these four files in a single transaction to a populated pre-release fixture. Prefer a single atomic release with recorded migration history. Stop on any schema mismatch. Keep legacy privileged routes out of service while replacing signatures. Do not leave only the earlier legacy RPCs deployed. If deployment fails after cutover, keep controls closed and fix forward. Do not restore broad grants or remove records to recover access.
 
-## Verification after approval
+## Original rollout checklist
 
 1. Confirm the intended PR commit is serving production and `/api/registration` returns HTTP 200 and `open=false`. Confirm the old unauthenticated and manual signing paths are denied.
 2. Sign in as an actual linked Founder or Overseer. Verify the Staff dashboard loads all 32 active schools. Use **Match Discord school roles**. The server validates the full set, saves atomically, and reads every ID back. Confirm the audit event and the counts below. This operation must never grant a Discord role or submit an offer.
@@ -50,7 +59,7 @@ select has_function_privilege('service_role',
   'public.save_school_roles(text,jsonb,text,text)','execute') as legacy_sync;
 ```
 
-Expect 32 active, mapped and distinct roles, all controls closed, at least one sync audit entry, and only the new server signature executable.
+The original rollout target was 32 active, mapped and distinct roles, all controls closed, at least one sync audit entry, and only the new server signature executable. Compare current controls with the latest leadership decision.
 
 ## Local verification
 
