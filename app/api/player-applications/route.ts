@@ -61,7 +61,7 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!request.headers.get("content-type")?.includes("application/json")) {
+  if (request.headers.get("content-type")?.split(";")[0] !== "application/json") {
     return NextResponse.json(
       { error: "A JSON application is required." },
       { status: 415 },
@@ -78,6 +78,7 @@ export async function POST(request: Request) {
 
   if (!isRecord(payload)) return invalidApplication();
 
+  if (Object.keys(payload).some(key => !["school", "practicalUsername", "grade", "position", "jerseyNumber", "introduction", "shareConsent"].includes(key))) return invalidApplication();
   const practicalUsername = optionalText(payload.practicalUsername, 64);
   const school = requiredText(payload.school, 120);
   const grade = requiredText(payload.grade, 4);
@@ -109,6 +110,9 @@ export async function POST(request: Request) {
     return invalidApplication();
   }
 
+  if (request.headers.get("origin") !== new URL(request.url).origin) {
+    return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
+  }
   const supabase = await createServerClient();
 
   const {
@@ -149,7 +153,7 @@ export async function POST(request: Request) {
     const { data: identity, error: identityError } = await admin
       .from("player_identities")
       .select(
-        "discord_user_id,roblox_user_id,roblox_username,roblox_display_name,verified_at,discord_role_synced_at",
+        "discord_user_id,roblox_user_id,roblox_username,verified_at,discord_role_synced_at",
       )
       .eq("auth_user_id", user.id)
       .maybeSingle();
@@ -171,9 +175,6 @@ export async function POST(request: Request) {
       );
     }
 
-    const fullName =
-      identity.roblox_display_name || identity.roblox_username;
-
     // Create the pending application.
     const { error: insertError } = await admin
       .from("player_applications")
@@ -181,7 +182,6 @@ export async function POST(request: Request) {
         auth_user_id: user.id,
         roblox_user_id: identity.roblox_user_id,
         discord_user_id: identity.discord_user_id,
-        full_name: fullName,
         roblox_username: identity.roblox_username,
         practical_username: practicalUsername,
         school: selectedSchool.name,
@@ -194,6 +194,8 @@ export async function POST(request: Request) {
       });
 
     if (insertError) {
+      if (insertError.code === "P0429") return NextResponse.json({ error: "Please wait a minute before applying again." }, { status: 429 });
+      if (insertError.message === "registration_closed") return NextResponse.json({ error: "Registration is closed." }, { status: 409 });
       if (insertError.code === "23505") {
         return NextResponse.json(
           {

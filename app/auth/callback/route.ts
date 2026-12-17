@@ -3,10 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
 
 function safeNextPath(value: string | null) {
-  if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) {
-    return "/register";
-  }
-  return value;
+  return value && ["/register", "/portal", "/coach", "/staff"].includes(value) ? value : "/register";
 }
 
 export async function GET(request: Request) {
@@ -34,14 +31,13 @@ export async function GET(request: Request) {
   const identityData = discordIdentity?.identity_data as Record<string, unknown> | undefined;
   const discordUserId = discordIdentity?.id;
   const discordUsername = [
-    identityData?.global_name,
     identityData?.username,
-    identityData?.full_name,
+    identityData?.preferred_username,
     identityData?.name,
   ].find((value): value is string => typeof value === "string" && value.trim().length > 0)?.trim() ?? null;
 
   if (!discordUserId || !/^\d{15,22}$/.test(discordUserId) || !discordUsername) {
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" });
     destination.searchParams.set("account_error", "discord_identity");
     return NextResponse.redirect(destination);
   }
@@ -49,10 +45,15 @@ export async function GET(request: Request) {
   const admin = createAdminClient();
   const { data: existing, error: lookupError } = await admin
     .from("player_identities")
-    .select("auth_user_id")
+    .select("auth_user_id,discord_user_id")
     .eq("auth_user_id", data.user.id)
     .maybeSingle();
 
+  if (existing && existing.discord_user_id !== discordUserId) {
+    await supabase.auth.signOut({ scope: "local" });
+    destination.searchParams.set("account_error", "discord_link");
+    return NextResponse.redirect(destination);
+  }
   const identityFields = {
     discord_user_id: discordUserId,
     discord_username: discordUsername.slice(0, 100),
@@ -60,11 +61,11 @@ export async function GET(request: Request) {
   const saveError = lookupError
     ? lookupError
     : existing
-      ? (await admin.from("player_identities").update(identityFields).eq("auth_user_id", data.user.id)).error
+      ? (await admin.from("player_identities").update({ discord_username: identityFields.discord_username }).eq("auth_user_id", data.user.id).eq("discord_user_id", discordUserId).select("auth_user_id").single()).error
       : (await admin.from("player_identities").insert({ auth_user_id: data.user.id, ...identityFields })).error;
 
   if (saveError) {
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" });
     destination.searchParams.set(
       "account_error",
       saveError.code === "23505" ? "discord_link" : "discord_save",

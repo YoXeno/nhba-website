@@ -15,7 +15,6 @@ type School = {
 
 type Application = {
   id: string;
-  full_name: string;
   roblox_username: string;
   discord_user_id: string | null;
   school: string;
@@ -49,6 +48,7 @@ type Identity = {
 };
 
 type DashboardData = {
+  controls: { operation: string; scope: string; enabled: boolean }[];
   schools: School[];
   applications: Application[];
   signings: Signing[];
@@ -57,6 +57,7 @@ type DashboardData = {
 };
 
 const emptyData: DashboardData = {
+  controls: [],
   schools: [],
   applications: [],
   signings: [],
@@ -170,6 +171,7 @@ export default function StaffDashboard() {
     });
   }
 
+  const registrationOpen = data.controls.find(c => c.operation === "registration" && c.scope === "league")?.enabled;
   const pendingCount = data.applications.filter(
     (item) => item.status === "pending",
   ).length;
@@ -257,6 +259,13 @@ export default function StaffDashboard() {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h2 className="text-xl font-bold">League Operations</h2>
+                    {registrationOpen !== undefined && (
+                      <button disabled={busy} className={buttonClass + " mt-4"} onClick={() => {
+                        if (window.confirm(registrationOpen ? "Close player applications?" : "Open player applications to verified members?")) {
+                          void performAction({ action: "control", operation: "registration", enabled: !registrationOpen });
+                        }
+                      }}>{registrationOpen ? "Close" : "Open"} player registration</button>
+                    )}
                     <p className="mt-1 text-sm text-gray-400">
                       Your current NHBA management overview.
                     </p>
@@ -361,7 +370,7 @@ export default function StaffDashboard() {
                 <div>
                   <h2 className="text-2xl font-black">Player Applications</h2>
                   <p className="mt-1 text-sm text-gray-400">
-                    Review applicants and process official signings.
+                    Review player applications. Players must accept an offer to join a roster.
                   </p>
                 </div>
 
@@ -384,7 +393,7 @@ export default function StaffDashboard() {
                   >
                     <div className="flex flex-wrap justify-between gap-3">
                       <div>
-                        <h3 className="text-lg font-bold">{application.full_name}</h3>
+                        <h3 className="text-lg font-bold">{application.roblox_username}</h3>
                         <p className="mt-1 text-sm text-gray-400">
                           {application.school} · {application.grade}
                         </p>
@@ -407,26 +416,12 @@ export default function StaffDashboard() {
 
                     {application.status === "pending" && (
                       <div className="mt-5 flex flex-wrap gap-2">
-                        <button
-                          disabled={busy}
-                          className={buttonClass}
-                          onClick={() => {
-                            if (window.confirm(`Approve and sign ${application.full_name} to ${application.school}?`)) {
-                              void performAction({
-                                action: "approve_application",
-                                application_id: application.id,
-                              });
-                            }
-                          }}
-                        >
-                          Approve & Sign
-                        </button>
 
                         <button
                           disabled={busy}
                           className="rounded-lg border border-red-500/40 px-4 py-2 text-sm font-bold text-red-400 hover:bg-red-500/10"
                           onClick={() => {
-                            if (window.confirm(`Reject ${application.full_name}'s application?`)) {
+                            if (window.confirm(`Reject ${application.roblox_username}'s application?`)) {
                               void performAction({
                                 action: "reject_application",
                                 application_id: application.id,
