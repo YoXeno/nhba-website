@@ -152,7 +152,11 @@ export default function CoachRosterPanel({ school }: { school: string }) {
             <section className={panel}>
               <h3 className="text-xl font-bold">Team roster</h3>
               <p className="mt-2 text-sm leading-6 text-slate-300">
-                A release gives permission to transfer. The player stays on your roster until a transfer is completed.
+                {roster.releaseOpen === true
+                  ? "A release allows a transfer. The player stays on your roster until the transfer is complete."
+                  : roster.releaseOpen === false
+                    ? "Player releases are closed for your school."
+                    : "Release status is unavailable. Refresh the roster to check again."}
               </p>
               {!roster.players.length && <p className="feed-notice mt-5">No signed players to display.</p>}
               <ul className="mt-5 divide-y divide-white/10">
@@ -162,7 +166,7 @@ export default function CoachRosterPanel({ school }: { school: string }) {
                     {player.releaseGranted && <p className="text-sm text-slate-300">Release granted</p>}
                     {player.syncPending && <p className="text-sm text-amber-200">Discord sync pending</p>}
                     <div className="flex flex-wrap gap-2 empty:hidden">
-                      {roster.canManage && !player.releaseGranted && (
+                      {roster.canManage && roster.releaseOpen === true && !player.releaseGranted && (
                         <button type="button" className={button} disabled={saving}
                           onClick={() => confirm({ action: "release", id: player.id, name: player.name })}>
                           Grant release<span className="sr-only"> for {player.name}</span>
@@ -182,7 +186,11 @@ export default function CoachRosterPanel({ school }: { school: string }) {
             <section className={panel}>
               <h3 className="text-xl font-bold">Applications</h3>
               <p className="mt-2 text-sm leading-6 text-slate-300">
-                Send a signing offer for the player to review. Offers require player acceptance.
+                {roster.recruitmentOpen === true
+                  ? "Send a signing offer for the player to review. Offers require player acceptance."
+                  : roster.recruitmentOpen === false
+                    ? "Recruitment is closed for your school. You can still review applications and revoke pending offers."
+                    : "Recruitment status is unavailable. Refresh the roster to check again."}
               </p>
               {!roster.applications.length && <p className="feed-notice mt-5">No applications to display.</p>}
               <ul className="mt-5 divide-y divide-white/10">
@@ -194,7 +202,7 @@ export default function CoachRosterPanel({ school }: { school: string }) {
                         if (window.confirm("Revoke this offer?")) void submit({ action: "revoke", id: application.id, name: application.name });
                       }}>Revoke offer</button>
                     )}
-                    {application.pendingOffer ? <span className="text-sm text-amber-200">Offer pending</span> : roster.canManage && (
+                    {application.pendingOffer ? <span className="text-sm text-amber-200">Offer pending</span> : roster.canManage && roster.recruitmentOpen === true && (
                       <button type="button" className={button} disabled={saving}
                         onClick={() => confirm({ action: "offer", id: application.id, name: application.name })}>
                         Send offer<span className="sr-only"> to {application.name}</span>

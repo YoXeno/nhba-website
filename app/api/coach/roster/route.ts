@@ -18,10 +18,9 @@ export async function GET() {
   try {
     const coach = await authorize();
     if (coach instanceof Response) return coach;
-    const { players, applications, headCoach, issues, canManage } = await getCoachRoster(coach);
+    const { players, applications, headCoach, issues, canManage, recruitmentOpen, releaseOpen } = await getCoachRoster(coach);
     return respond({
-      school: coach.school, headCoach, canManage,
-      issues,
+      school: coach.school, headCoach, canManage, recruitmentOpen, releaseOpen, issues,
       players: players.map(({ id, name, releaseGranted, syncPending }) => ({
         id, name, releaseGranted, syncPending,
       })),

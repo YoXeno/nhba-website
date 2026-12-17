@@ -22,7 +22,9 @@ function fixture() {
     user: { id: "account", identities: [{ provider: "discord", id: actor }] },
     linked: true, scan: null, calls: 0, writeError: false,
     settings: { guild_id: guild, head_coach_role_id: head },
+    controls: [], controlsError: false, signings: [], applications: [],
     schools: Array.from({ length: 32 }, (_, i) => ({
+      id: String(i + 1), division: i % 2 ? "II" : "I",
       name: "School " + (i+1), is_active: true, discord_role_id: [a,b][i] ?? null,
     })),
   };
@@ -44,12 +46,22 @@ function fixture() {
   const admin = {
     from(table) {
       const data = {
-        schools: state.schools, nhba_discord_settings: state.settings,
-        player_identities: state.linked ? { auth_user_id: "account", discord_user_id: actor } : null,
+        schools: state.schools, nhba_discord_settings: [{ id: true, ...state.settings }],
+        player_identities: state.linked ? [{ auth_user_id: "account", discord_user_id: actor }] : [],
+        team_signings: state.signings, player_applications: state.applications,
+        league_controls: state.controls, head_coach_history: [],
       };
       assert.ok(Object.hasOwn(data, table), "unexpected authorization table " + table);
-      const query = { data: data[table] };
-      for (const key of ["select","eq","maybeSingle","single"]) query[key] = () => query;
+      const query = {
+        data: data[table],
+        error: table === "league_controls" && state.controlsError ? { code: "42501" } : null,
+        eq(key, value) { this.data = this.data.filter(row => row[key] === value); return this; },
+        in(key, values) { this.data = this.data.filter(row => values.includes(row[key])); return this; },
+        maybeSingle() { this.data = this.data[0] ?? null; return this; },
+      };
+      query.is = query.eq;
+      query.single = query.maybeSingle;
+      query.select = query.order = () => query;
       return query;
     },
     async rpc(name, args) {
@@ -61,6 +73,7 @@ function fixture() {
   };
   const modules = {
     "server-only": {},
+    "./roles": {},
     "@/lib/supabase/server": { createServerClient: () => ({
       auth: { getUser: async () => ({ data: { user: state.user } }) },
     }) },
@@ -69,7 +82,7 @@ function fixture() {
   function load(path) {
     if (path === "./discord-policy") path = "@/lib/discord-policy";
     if (Object.hasOwn(modules,path)) return modules[path];
-    assert.match(path,/^@\/lib\/(portal-access|discord|discord-policy)$/);
+    assert.match(path,/^@\/(lib\/(portal-access|discord|discord-policy|roster\/service)|app\/api\/coach\/roster\/route)$/);
     const source = readFileSync(path.slice(2) + ".ts", "utf8");
     const { outputText } = ts.transpileModule(source, {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
@@ -79,10 +92,77 @@ function fixture() {
     return modules[path] = exports;
   }
   state.portal = load("@/lib/portal-access").getPortalAccess;
+  state.roster = () => load("@/app/api/coach/roster/route");
   state.command = () => load("@/lib/portal-access").getDiscordAccess(actor);
   state.grant = (...roles) => { state.member = member(roles); };
   return state;
 }
+
+test("the roster route follows the live school and refuses another school's actions", async () => {
+  const f = fixture();
+  const route = f.roster();
+  for (const [i, school] of f.schools.entries()) {
+    school.discord_role_id = String(2000000000000001 + i);
+    f.signings.push({ school: school.name, status: "active", id: "signing-" + i,
+      player_identities: { verified_at: "verified", roblox_username: "player-" + i } });
+    f.applications.push({ school: school.name, status: "pending", id: "application-" + i,
+      roblox_username: "applicant-" + i, signing_offers: [] });
+  }
+  const origin = "https://test.invalid";
+  f.grant(head, a);
+  for (const other of f.schools.slice(1)) {
+    const response = await route.POST(new Request(origin + "/api/coach/roster", {
+      method: "POST", headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ school: other.name, action: "offer", id: "11111111-1111-4111-8111-111111111111" }),
+    }));
+    assert.equal(response.status, 400);
+  }
+  for (const i of [0, 1]) {
+    f.grant(head, f.schools[i].discord_role_id);
+    const response = await route.GET();
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("cache-control"), /private, no-store/);
+    const roster = await response.json();
+    assert.equal(roster.school, f.schools[i].name);
+    assert.deepEqual(roster.players.map(p => p.name), ["player-" + i]);
+    assert.deepEqual(roster.applications.map(p => p.name), ["applicant-" + i]);
+  }
+  f.grant(b);
+  assert.equal((await route.GET()).status, 403);
+});
+
+test("roster availability respects league, division and school closures independently", async () => {
+  const f = fixture();
+  f.grant(head, a);
+  const { GET } = f.roster();
+  async function check(recruitmentOpen, releaseOpen) {
+    const response = await GET();
+    assert.equal(response.status, 200);
+    const roster = await response.json();
+    assert.equal(roster.recruitmentOpen, recruitmentOpen);
+    assert.equal(roster.releaseOpen, releaseOpen);
+    assert.equal(roster.canManage, true);
+    assert.equal(roster.school, "School 1");
+  }
+  f.controls = [
+    { operation: "recruitment", scope: "league", enabled: false },
+    { operation: "release", scope: "league", enabled: true },
+    { operation: "recruitment", scope: "school:1", enabled: true },
+    { operation: "release", scope: "school:2", enabled: false },
+    { operation: "recruitment", scope: "II", enabled: false },
+  ];
+  await check(false, true);
+  f.controls[0].enabled = true;
+  await check(true, true);
+  f.controls.push({ operation: "release", scope: "I", enabled: false });
+  await check(true, false);
+  f.controls[2].enabled = false;
+  await check(false, false);
+  f.controls.shift();
+  await check(null, false);
+  f.controlsError = true;
+  await check(null, null);
+});
 
 test("a single authenticated session loses staff authority immediately on role removal", async () => {
   const f = fixture();

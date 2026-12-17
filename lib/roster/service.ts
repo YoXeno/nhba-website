@@ -51,16 +51,38 @@ export async function getPublicRoster(slug: string) {
   })) };
 }
 
+// Mirror recruit() for display. The database checks the controls again on each write.
+async function rosterControls(admin: Admin, school: string) {
+  const unknown = { recruitmentOpen: null, releaseOpen: null };
+  const { data: team, error: teamError } = await admin.from("schools")
+    .select("id,division").eq("name", school).eq("is_active", true).single();
+  if (teamError || !team?.id || !team.division) return unknown;
+
+  const { data, error } = await admin.from("league_controls").select("operation,scope,enabled")
+    .in("scope", ["league", team.division, "school:" + team.id]);
+  if (error || !data) return unknown;
+
+  const isOpen = (operation: "recruitment" | "release") => {
+    const controls = data.filter(row => row.operation === operation);
+    if (!controls.some(row => row.scope === "league")) return null;
+    return controls.every(row => row.enabled === true);
+  };
+  return { recruitmentOpen: isOpen("recruitment"), releaseOpen: isOpen("release") };
+}
+
 export async function getCoachRoster(access: PortalAccess) {
   const admin = createAdminClient();
   const school = access.school;
   if (!access.isHeadCoach || !school) throw new RosterError("Head coach required.");
-  const roster = await teamRoster(admin, school);
-  const { data, error } = await admin.from("player_applications")
-    .select("id,roblox_username,position,grade,signing_offers(status,expires_at)")
-    .eq("status","pending").eq("school",school).order("created_at");
+  const [roster, controls, { data, error }] = await Promise.all([
+    teamRoster(admin, school),
+    rosterControls(admin, school),
+    admin.from("player_applications")
+      .select("id,roblox_username,position,grade,signing_offers(status,expires_at)")
+      .eq("status","pending").eq("school",school).order("created_at"),
+  ]);
   if (error) throw new Error("Applications unavailable.");
-  return { ...roster, issues: [] as string[], canManage: true, applications: data.map(row => ({
+  return { ...roster, ...controls, issues: [] as string[], canManage: true, applications: data.map(row => ({
     id: String(row.id), name: String(row.roblox_username), grade: String(row.grade), position: String(row.position),
     pendingOffer: row.signing_offers.some(offer => offer.status === "pending" && Date.parse(offer.expires_at)>Date.now()),
   })) };
