@@ -1,5 +1,6 @@
 
 import "server-only";
+import { guildId as nhbaGuild, reservedIds, roles, type Head } from "./discord-policy";
 
 const DISCORD_API = "https://discord.com/api/v10";
 
@@ -25,13 +26,49 @@ function getDiscordConfig() {
 }
 
 function validDiscordId(id: string) {
-  return /^\d{15,22}$/.test(id);
+  return typeof id === "string" && /^\d{15,22}$/.test(id);
 }
 
 function discordFailure(status: number): DiscordFailure {
   if (status === 404) return "member_missing";
   if (status === 403) return "permissions";
   return "unavailable";
+}
+
+function validRoles(ids: unknown): ids is string[] {
+  return Array.isArray(ids) && ids.every(validDiscordId) && new Set(ids).size === ids.length;
+}
+
+// Include unlinked members when detecting duplicate heads. A partial scan cannot grant access.
+export async function listDiscordHeads(): Promise<Head[]> {
+  const { token, guildId } = getDiscordConfig();
+  if (!token || guildId !== nhbaGuild) throw new Error("Discord unavailable.");
+  const heads: Head[] = [];
+  const signal = AbortSignal.timeout(8000);
+  let after = "0";
+  for (;;) {
+    const response = await fetch(DISCORD_API + "/guilds/" + guildId + "/members?limit=1000&after=" + after, {
+      headers: { Authorization: "Bot " + token }, cache: "no-store", redirect: "error", signal,
+    });
+    if (response.status !== 200) throw new Error("Discord directory unavailable.");
+    const page = await response.json();
+    if (!Array.isArray(page) || page.length > 1000 || (!page.length && after === "0")) {
+      throw new Error("Incomplete member data.");
+    }
+    const seen = new Set<string>();
+    for (const member of page) {
+      const id = member?.user?.id;
+      if (!validDiscordId(id) || BigInt(id) <= BigInt(after) || seen.has(id) || !validRoles(member.roles)) {
+        throw new Error("Invalid member data.");
+      }
+      seen.add(id);
+      if (!member.user.bot && !member.user.system && !member.pending && member.roles.includes(roles.coaching.head)) {
+        heads.push({ id, roles: member.roles });
+      }
+    }
+    if (page.length < 1000) return heads;
+    for (const id of seen) if (BigInt(id) > BigInt(after)) after = id;
+  }
 }
 
 /**
@@ -42,7 +79,7 @@ export async function getDiscordMemberRoles(
 ): Promise<DiscordMemberRolesResult> {
   const { token, guildId } = getDiscordConfig();
 
-  if (!token || !guildId) {
+  if (!token || guildId !== nhbaGuild) {
     return { ok: false, reason: "not_configured" };
   }
 
@@ -59,14 +96,14 @@ export async function getDiscordMemberRoles(
       },
     );
 
-    if (!response.ok) {
+    if (response.status !== 200) {
       return { ok: false, reason: discordFailure(response.status) };
     }
 
     const member = await response.json();
 
     if (member?.user?.id !== discordUserId || member.user.bot || member.user.system || member.pending ||
-        !Array.isArray(member.roles) || !member.roles.every(validDiscordId)) return { ok: false, reason: "member_missing" };
+        !validRoles(member.roles)) return { ok: false, reason: "member_missing" };
     return { ok: true, roles: member.roles };
   } catch {
     return { ok: false, reason: "unavailable" };
@@ -100,7 +137,7 @@ async function changeDiscordRole(
 ): Promise<RoleSyncResult> {
   const { token, guildId } = getDiscordConfig();
 
-  if (!token || !guildId) {
+  if (!token || guildId !== nhbaGuild) {
     return { ok: false, reason: "not_configured" };
   }
 
@@ -137,7 +174,7 @@ export async function grantVerifiedPlayerRole(
 ): Promise<RoleSyncResult> {
   const roleId = process.env.DISCORD_VERIFIED_ROLE_ID;
 
-  if (!roleId) {
+  if (!roleId || (reservedIds.has(roleId) && roleId !== roles.eligible)) {
     return { ok: false, reason: "not_configured" };
   }
 

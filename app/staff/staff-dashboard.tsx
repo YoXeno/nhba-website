@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 type School = {
   id: string;
@@ -47,7 +47,9 @@ type Identity = {
 };
 
 type DashboardData = {
-  candidates: { applicant: string; school: string; head: boolean }[];
+  isLeadership: boolean;
+  coachIssues: string[];
+  candidates: { applicant: string; school: string; head?: boolean }[];
   controls: { operation: string; scope: string; enabled: boolean }[];
   schools: School[];
   applications: Application[];
@@ -57,6 +59,8 @@ type DashboardData = {
 };
 
 const emptyData: DashboardData = {
+  isLeadership: false,
+  coachIssues: [],
   candidates: [],
   controls: [],
   schools: [],
@@ -82,31 +86,42 @@ export default function StaffDashboard() {
   const [schoolSearch, setSchoolSearch] = useState("");
   const [applicationFilter, setApplicationFilter] = useState("pending");
 
-  const [coachDiscordId, setCoachDiscordId] = useState("");
-  const [coachSchool, setCoachSchool] = useState("");
-  const [coachHead, setCoachHead] = useState(false);
-
-  const loadData = useCallback((signal?: AbortSignal) => {
+  const request = useRef<AbortController | null>(null);
+  const loadData = useCallback(() => {
+    request.current?.abort();
+    request.current = new AbortController();
+    const { signal } = request.current;
     return fetch("/api/staff/management", { cache: "no-store", signal })
       .then(async (response) => {
         const result = await response.json();
-        if (!response.ok) throw new Error(result.error ?? "Unable to load staff data.");
-        if (!signal?.aborted) setData(result);
+        if (!response.ok || typeof result.isLeadership !== "boolean" || !Array.isArray(result.coachIssues)) {
+          throw new Error("Staff access could not be confirmed. Check your Discord roles and try again.");
+        }
+        if (!signal.aborted) setData(result);
       })
       .catch((error: unknown) => {
-        if (!signal?.aborted) {
+        if (!signal.aborted) {
+          setData(emptyData);
           setMessage(error instanceof Error ? error.message : "Unable to load data.");
         }
       })
       .finally(() => {
-        if (!signal?.aborted) setLoading(false);
+        if (!signal.aborted) setLoading(false);
       });
   }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void loadData(controller.signal);
-    return () => controller.abort();
+    function recheckAccess() {
+      setLoading(true);
+      setMessage("");
+      void loadData();
+    }
+    void loadData();
+    window.addEventListener("focus", recheckAccess);
+    return () => {
+      request.current?.abort();
+      window.removeEventListener("focus", recheckAccess);
+    };
   }, [loadData]);
 
   function refreshData(message = "") {
@@ -126,15 +141,20 @@ export default function StaffDashboard() {
         body: JSON.stringify(payload),
       });
 
+      if ([401, 403, 503].includes(response.status)) {
+        request.current?.abort();
+        setData(emptyData);
+        setLoading(false);
+        setMessage("Staff access could not be confirmed. Check your Discord roles and try again.");
+        return;
+      }
       const result = await response.json();
 
       if (!response.ok) throw new Error(result.error ?? "Action failed.");
 
       await refreshData(result.message ?? "Changes saved successfully.");
-      return true;
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Action failed.");
-      return false;
     } finally {
       setBusy(false);
     }
@@ -166,7 +186,19 @@ export default function StaffDashboard() {
     });
   }
 
+  if (data === emptyData) {
+    return loading ? (
+      <p role="status" className="py-12 text-gray-400">Checking staff access…</p>
+    ) : (
+      <div className="space-y-4 py-12">
+        <p role="alert">{message}</p>
+        <button className={buttonClass} onClick={() => refreshData()}>Try again</button>
+      </div>
+    );
+  }
+
   const registrationOpen = data.controls.find(c => c.operation === "registration" && c.scope === "league")?.enabled;
+  const candidates = data.candidates.filter(candidate => candidate.head !== false);
   const pendingCount = data.applications.filter(
     (item) => item.status === "pending",
   ).length;
@@ -192,7 +224,7 @@ export default function StaffDashboard() {
       (item) => item.discord_user_id === discordId,
     );
 
-    return identity?.discord_username ?? discordId;
+    return identity?.roblox_username ?? identity?.discord_username ?? "Linked username unavailable";
   }
 
   const navItems = [
@@ -222,7 +254,7 @@ export default function StaffDashboard() {
       </div>
 
       {message && (
-        <div className="mt-5 rounded-xl border border-white/10 bg-[#101827] p-4 text-sm text-gray-200">
+        <div role="status" className="mt-5 rounded-xl border border-white/10 bg-[#101827] p-4 text-sm text-gray-200">
           {message}
         </div>
       )}
@@ -231,6 +263,14 @@ export default function StaffDashboard() {
         <p className="py-12 text-gray-400">Loading league data...</p>
       ) : (
         <>
+          {data.coachIssues.length > 0 && (
+            <aside role="alert" className="mt-6 rounded-xl border border-amber-400/40 bg-amber-400/5 p-5 text-amber-100">
+              <h2 className="font-bold">Coaching assignments need review</h2>
+              <ul className="mt-2 list-disc space-y-1 pl-5">
+                {data.coachIssues.map((issue, i) => <li key={i}>{issue}</li>)}
+              </ul>
+            </aside>
+          )}
           {section === "Overview" && (
             <>
               <div className="mt-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -254,7 +294,7 @@ export default function StaffDashboard() {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h2 className="text-xl font-bold">League Operations</h2>
-                    <div className="mt-4 flex flex-wrap gap-3">
+                    {data.isLeadership && <div className="mt-4 flex flex-wrap gap-3">
                       <button className={buttonClass} disabled={busy} onClick={() => void performAction({ action: "syncschools" })}>Match Discord school roles</button>
                       <select className={inputClass} aria-label="Roster control scope" value={scope} onChange={e => setScope(e.target.value)}>
                         <option value="league">Entire league</option><option value="I">Division I</option><option value="II">Division II</option>
@@ -267,8 +307,8 @@ export default function StaffDashboard() {
                         }}>{enabled ? "Disable" : "Enable"} {operation}</button>;
                       })}
                       <p className="text-sm text-gray-300">A league or division closure overrides school permissions. Registration is league-wide.</p>
-                    </div>
-                    {registrationOpen !== undefined && (
+                    </div>}
+                    {data.isLeadership && registrationOpen !== undefined && (
                       <button disabled={busy} className={buttonClass + " mt-4"} onClick={() => {
                         if (window.confirm(registrationOpen ? "Close player applications?" : "Open player applications to verified members?")) {
                           void performAction({ action: "control", operation: "registration", enabled: !registrationOpen });
@@ -276,7 +316,7 @@ export default function StaffDashboard() {
                       }}>{registrationOpen ? "Close" : "Open"} player registration</button>
                     )}
                     <p className="mt-1 text-sm text-gray-400">
-                      Your current NHBA management overview.
+                      {data.isLeadership ? "Changes to league controls are logged." : "Only Founders and Overseers can change league controls."}
                     </p>
                   </div>
                   <button className={buttonClass} onClick={() => refreshData()}>
@@ -315,7 +355,7 @@ export default function StaffDashboard() {
                 <div>
                   <h2 className="text-2xl font-black">School Management</h2>
                   <p className="mt-1 text-sm text-gray-400">
-                    Edit school information and Discord role assignments.
+                    Review school information and Discord role mappings.
                   </p>
                 </div>
                 <input
@@ -353,7 +393,7 @@ export default function StaffDashboard() {
                       >
                         Edit
                       </button>
-                      <button
+                      {data.isLeadership && <button
                         disabled={busy}
                         className="rounded-lg border border-white/10 px-3 py-2 text-sm font-bold hover:bg-white/10"
                         onClick={() =>
@@ -365,7 +405,7 @@ export default function StaffDashboard() {
                         }
                       >
                         {school.is_active ? "Deactivate" : "Activate"}
-                      </button>
+                      </button>}
                     </div>
                   </div>
                 ))}
@@ -456,117 +496,37 @@ export default function StaffDashboard() {
 
           {section === "Coaches" && (
             <div className="mt-7">
-              <h2 className="text-2xl font-black">Coach Management</h2>
+              <h2 className="text-2xl font-black">Head coaches</h2>
               <p className="mt-1 text-sm text-gray-400">
-                Assign official coaches using their connected Discord account.
+                Discord determines team access. A head coach needs the Head Coach role and exactly one mapped school role.
+                Resolve conflicting roles in Discord, then refresh this list.
               </p>
-
+              <button className={buttonClass + " mt-4"} disabled={busy} onClick={() => refreshData()}>Refresh assignments</button>
               <div className="mt-5 rounded-2xl border border-white/10 bg-[#101827] p-6">
-                <h3 className="font-bold">Coaching requests</h3>
-                {!data.candidates.length && <p className="mt-2 text-gray-300">No pending requests.</p>}
-                {data.candidates.map(c => (
+                <h3 className="font-bold">Head coach requests</h3>
+                {!candidates.length && <p className="mt-2 text-gray-300">No pending requests.</p>}
+                {candidates.map(c => (
                   <div className="my-4 flex flex-wrap items-center gap-3" key={c.applicant + c.school}>
-                    <span>{identityName(c.applicant)} · {c.school} · {c.head ? "Head" : "Assistant"}</span>
-                    {["assign_coach", "decline_coach"].map(action => (
-                      <button key={action} disabled={busy} className={buttonClass} onClick={() => {
-                        if (window.confirm("Confirm this coaching decision?")) void performAction({
-                          action, school: c.school, discord_user_id: c.applicant, is_head_coach: c.head,
-                        });
-                      }}>{action === "assign_coach" ? "Appoint" : "Decline"}</button>
-                    ))}
+                    <span>{identityName(c.applicant)} · {c.school}</span>
+                    <button disabled={busy} className={buttonClass} onClick={() => {
+                      if (window.confirm(`Decline this head coach request for ${c.school}?`)) void performAction({
+                        action: "decline_coach", school: c.school, discord_user_id: c.applicant, is_head_coach: true,
+                      });
+                    }}>Decline</button>
                   </div>
                 ))}
-                <h3 className="mt-6 font-bold">Assign a Coach</h3>
-
-                <form
-                  className="mt-4 grid gap-3 md:grid-cols-2"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void performAction({
-                      action: "assign_coach",
-                      discord_user_id: coachDiscordId.trim(),
-                      school: coachSchool,
-                      is_head_coach: coachHead,
-                    }).then((success) => {
-                      if (success) {
-                        setCoachDiscordId("");
-                        setCoachHead(false);
-                      }
-                    });
-                  }}
-                >
-                  <input
-                    className={inputClass}
-                    placeholder="Coach Discord User ID"
-                    value={coachDiscordId}
-                    onChange={(event) => setCoachDiscordId(event.target.value)}
-                    required
-                  />
-
-                  <select
-                    className={inputClass}
-                    value={coachSchool}
-                    onChange={(event) => setCoachSchool(event.target.value)}
-                    required
-                  >
-                    <option value="">Select school</option>
-                    {data.schools.filter((school) => school.is_active).map((school) => (
-                      <option key={school.id} value={school.name}>
-                        {school.name}
-                      </option>
-                    ))}
-                  </select>
-
-                  <label className="flex items-center gap-2 text-sm text-gray-300">
-                    <input
-                      type="checkbox"
-                      checked={coachHead}
-                      onChange={(event) => setCoachHead(event.target.checked)}
-                    />
-                    Designate as Head Coach
-                  </label>
-
-                  <button disabled={busy} className={buttonClass}>
-                    Assign Coach
-                  </button>
-                </form>
               </div>
 
               <div className="mt-5 space-y-3">
                 {data.coaches.map((coach) => (
-                  <div
-                    key={`${coach.discord_user_id}-${coach.school}`}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#101827] p-5"
-                  >
-                    <div>
-                      <p className="font-bold">{identityName(coach.discord_user_id)}</p>
-                      <p className="mt-1 text-sm text-gray-400">{coach.school}</p>
-                      {coach.is_head_coach && (
-                        <p className="mt-1 text-xs font-bold text-red-400">HEAD COACH</p>
-                      )}
-                    </div>
-
-                    <button
-                      disabled={busy}
-                      className="rounded-lg border border-red-500/30 px-3 py-2 text-sm font-bold text-red-400 hover:bg-red-500/10"
-                      onClick={() => {
-                        if (window.confirm(`Remove this coach from ${coach.school}?`)) {
-                          void performAction({
-                            action: "remove_coach",
-                            discord_user_id: coach.discord_user_id,
-                            school: coach.school,
-                          });
-                        }
-                      }}
-                    >
-                      Remove Assignment
-                    </button>
+                  <div key={`${coach.discord_user_id}-${coach.school}`} className="rounded-xl border border-white/10 bg-[#101827] p-5">
+                    <p className="font-bold">{identityName(coach.discord_user_id)}</p>
+                    <p className="mt-1 text-sm text-gray-400">{coach.school}</p>
                   </div>
                 ))}
-
                 {data.coaches.length === 0 && (
                   <p className="rounded-xl bg-[#101827] p-6 text-gray-400">
-                    No coaches have been assigned yet.
+                    No current head coach assignments found.
                   </p>
                 )}
               </div>

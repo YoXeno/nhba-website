@@ -1,36 +1,37 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { database, fixture, application } from "./test-database.mjs";
+import { database, fixture, application, actor, leader, head, mapHeads, observe } from "./test-database.mjs";
 
 test("head-only offers, player decisions, locks, history, expiry and school limits", async t => {
   const db = await database();
   t.after(() => db.close());
   await fixture(db,28);
   const sql = async (query, args=[]) => (await db.query(query,args)).rows;
-  const staff = "1000000000000001";
-  const actor = n => "100000000000000"+n;
   const [a,b] = (await sql("select name from schools where division='I' order by name limit 2")).map(s=>s.name);
-  const control = (op,enabled,scope="league") => sql("select set_league_control($1,$2,$3,$4)",[staff,op,scope,enabled]);
-  const coach = (n,school,head=false,by=staff,op="assign_coach") =>
-    sql("select coaching($1,$2,$3,$4,$5)",[by,op,school,actor(n),head]);
-  const action = async (n,op,id) => (await sql("select recruit($1,$2,$3) id",[actor(n),op,id]))[0].id;
+  const control = (op,enabled,scope="league") => sql("select set_league_control($1,$2,$3,$4,$5)",[leader,actor(1),op,scope,enabled]);
+  const coach = (n,school,isHead,by=actor(1),op="assign_coach") =>
+    sql("select coaching($1,$2,$3,$4,$5,$6)",[leader,by,op,school,actor(n),isHead]);
+  const issuers = new Map();
+  const action = async (n,op,id,access=head(issuers.get(id) ?? n)) => {
+    const [row] = await sql("select recruit($1,$2,$3,$4) id",[access,actor(n),op,id]);
+    if (op==="offer") issuers.set(row.id,n);
+    return row.id;
+  };
   const apply = async (n,school) => (await sql(application(n,school)+" returning id"))[0].id;
   await control("registration",true);
   await coach(2,a,true,actor(2),"apply");
   await assert.rejects(coach(2,a,true,actor(2)),{code:"42501"});
-  await coach(2,a,true);
-  await coach(3,b,true);
-  await coach(4,a);
-  await coach(5,a);
-  await assert.rejects(coach(6,a),/assistant_limit/);
-  await assert.rejects(coach(6,a,true),{code:"23505"});
-  await assert.rejects(coach(2,b),/already_assigned/);
+  await assert.rejects(coach(2,a,true), {code:"42501"});
+  await assert.rejects(coach(4,a,false,actor(4),"apply"), {code:"42501"});
   const first = await apply(7,a);
   const second = await apply(7,b);
+  await assert.rejects(action(2,"offer",first),{code:"42501"});
+  await mapHeads(db,[[2,a],[3,b]]);
+  assert.equal((await sql("select status from coach_applications"))[0].status,"appointed");
   await assert.rejects(action(2,"offer",first),/operation_closed/);
   await control("recruitment",true);
-  await assert.rejects(action(2,"offer",first),/unmapped/);
-  await sql("select save_school_roles($1,(select jsonb_object_agg(id,'200000000000000'||n) from (select id,row_number() over() n from schools) x),'1000000000000001','1000000000000002')",[staff]);
+  await assert.rejects(action(2,"offer",first,{...head(2),roles:[head(2).schoolRoleId]}),{code:"42501"});
+  await assert.rejects(action(2,"offer",first,{...head(2),roles:[...head(2).roles,head(3).schoolRoleId]}),{code:"42501"});
   await assert.rejects(action(3,"offer",first),{code:"42501"});
   await assert.rejects(action(4,"offer",first),{code:"42501"});
   const o1 = await action(2,"offer",first);
@@ -44,6 +45,7 @@ test("head-only offers, player decisions, locks, history, expiry and school limi
   await control("recruitment",false,scope);
   await assert.rejects(action(7,"accept",o1),/operation_closed/);
   await control("recruitment",true,scope);
+  await assert.rejects(action(7,"accept",o1,head(3)),{code:"42501"});
   const decisions = await Promise.allSettled([action(7,"accept",o1),action(7,"accept",o2)]);
   assert.equal(decisions.filter(d=>d.status==="fulfilled").length,1);
   assert.deepEqual((await sql("select status from signing_offers order by status")).map(x=>x.status),["accepted","invalidated"]);
@@ -65,7 +67,17 @@ test("head-only offers, player decisions, locks, history, expiry and school limi
   for (let n=9;n<=22;n++) await action(n,"accept",await action(2,"offer",await apply(n,a)));
   await assert.rejects(action(8,"accept",nextOffer),/roster_full/);
   assert.equal((await sql("select count(*)::int n from team_signings"))[0].n,15);
+  await observe(db,[[2,b]]);
+  await observe(db,[[2,b]]);
+  await assert.rejects(action(2,"revoke",another), {code:"42501"});
+  assert.equal((await sql("select status from signing_offers where id=$1",[nextOffer]))[0].status,"revoked");
+  assert.equal((await sql("select count(*)::int n from head_coach_history"))[0].n,3);
+  await observe(db,[]);
+  assert.equal((await sql("select count(*)::int n from head_coach_history where ended_at is null"))[0].n,0);
   await db.exec("set role authenticated");
+  await assert.rejects(observe(db,[]), {code:"42501"});
+  await assert.rejects(control("registration",true), {code:"42501"});
+  await assert.rejects(sql("select * from head_coach_history"),{code:"42501"});
   await assert.rejects(action(8,"accept",nextOffer),{code:"42501"});
   await assert.rejects(sql("select * from signing_offers"),{code:"42501"});
 });

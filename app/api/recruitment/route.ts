@@ -1,7 +1,6 @@
-import { getPortalAccess } from "@/lib/portal-access";
+import { getPortalAccess, rpcAccess } from "@/lib/portal-access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireHead, rosterMessage, syncSigning, uuid } from "@/lib/roster/service";
-import { getDiscordMemberRoles } from "@/lib/discord";
 
 function respond(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
@@ -43,8 +42,12 @@ export async function POST(request: Request) {
     const admin = createAdminClient();
     const body = await request.json().catch(() => null);
     const { action, school, head, id } = body ?? {};
-    if (action === "apply" && typeof head === "boolean" && typeof school === "string" && school.length <= 120) {
-      const { error } = await admin.rpc("coaching", { p_actor: actor, p_action: "apply", p_school: school, p_coach: actor, p_head: head });
+    if (["apply", "accept", "retry"].includes(action) &&
+        !access.roleIds.includes(process.env.DISCORD_VERIFIED_ROLE_ID ?? "")) {
+      return respond({ error: "Confirm your NHBA server role before continuing." },409);
+    }
+    if (action === "apply" && head === true && typeof school === "string" && school.length <= 120) {
+      const { error } = await admin.rpc("coaching", { p_access: rpcAccess(access), p_actor: actor, p_action: "apply", p_school: school, p_coach: actor, p_head: head });
       if (error) return respond({ error: error.code === "23505" ? "You already applied to this school." : rosterMessage(error.message) },409);
       return respond({ message: "Coaching application submitted." });
     }
@@ -63,15 +66,12 @@ export async function POST(request: Request) {
     const { data: offer } = await admin.from("signing_offers").select("school,issuer")
       .eq("id",id).eq("player",identity.auth_user_id).eq("status","pending").single();
     if (!offer) return respond({ error: "Offer unavailable." },409);
+    let issuer = null;
     if (action === "accept") {
-      const member = await getDiscordMemberRoles(actor);
-      if (!member.ok || !member.roles.includes(process.env.DISCORD_VERIFIED_ROLE_ID ?? "")) {
-        return respond({ error: "Confirm your NHBA server role before accepting." },409);
-      }
-      try { await requireHead(admin,offer.issuer,offer.school); }
+      try { issuer = await requireHead(offer.issuer,offer.school); }
       catch { return respond({ error: "School authorization unavailable. Contact staff." },409); }
     }
-    const { data: signing, error } = await admin.rpc("recruit", { p_actor: actor, p_action: action, p_id: id });
+    const { data: signing, error } = await admin.rpc("recruit", { p_access: rpcAccess(issuer ?? access), p_actor: actor, p_action: action, p_id: id });
     if (error) return respond({ error: rosterMessage(error.message) },409);
     if (action === "decline") return respond({ message: "Offer declined." });
     const synced = await syncSigning(admin,signing,offer.school).catch(() => false);

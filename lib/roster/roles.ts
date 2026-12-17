@@ -1,4 +1,6 @@
 import "server-only";
+import { guildId as nhbaGuild, reservedIds, roles } from "../discord-policy";
+import { rpcAccess, type PortalAccess } from "../portal-access";
 import type { createAdminClient } from "../supabase/admin";
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -28,7 +30,7 @@ function validId(id: unknown): id is string {
 function discordClient() {
   const guildId = process.env.DISCORD_GUILD_ID;
   const token = process.env.DISCORD_BOT_TOKEN;
-  if (!validId(guildId) || !token) throw new Error("Discord guild or bot is not configured.");
+  if (guildId !== nhbaGuild || !token) throw new Error("Discord guild or bot is not configured.");
 
   async function request<T>(path: string, method: "GET" | "PUT" | "DELETE" = "GET"): Promise<T> {
     const route = path === "/users/@me" ? path : `/guilds/${guildId}${path}`;
@@ -113,7 +115,7 @@ async function inspectGuild({ guildId, request }: Discord) {
   }
 
   function assignable(role: Role) {
-    return role.id !== guildId && role.id !== process.env.DISCORD_VERIFIED_ROLE_ID &&
+    return !reservedIds.has(role.id) && role.id !== process.env.DISCORD_VERIFIED_ROLE_ID &&
       role.managed === false && (!role.tags || !Object.keys(role.tags).length) &&
       role.position > 0 && role.position < ceiling && !privileged.has(role.id);
   }
@@ -151,16 +153,14 @@ function matchRole(guild: Guild, name: string, existing: string | null, school: 
 
 // A school role can only be granted when the stored ID, directory name,
 // role hierarchy and live guild permissions all still agree.
-export async function syncSchools(admin: Admin, actor: string) {
-  const { data: staff } = await admin.from("league_staff").select("discord_user_id")
-    .eq("discord_user_id", actor).maybeSingle();
-  if (!staff) throw new Error("Staff only.");
+export async function syncSchools(admin: Admin, access: PortalAccess) {
+  if (!access.isLeadership || !access.discordId) throw new Error("Leadership only.");
   const { data, error } = await admin.from("schools").select("id,name,is_active,discord_role_id").eq("is_active", true);
   if (error || data?.length !== 32) throw new Error("Check the school directory.");
   const schools = data as School[];
   const guild = await inspectGuild(discordClient());
-  const head = "1581106157987303557"; // Approved guild mapping, issue #4
-  if (!matchRole(guild, "Head Coach", head, false).role) throw new Error("Verify Head Coach.");
+  const head = roles.coaching.head;
+  if (guild.roles.get(head)?.managed !== false) throw new Error("Verify Head Coach.");
   const mappings: Record<string, string> = {};
   const issues = [];
   for (const school of schools) {
@@ -170,7 +170,7 @@ export async function syncSchools(admin: Admin, actor: string) {
     else mappings[school.id] = match.role.id;
   }
   const result = await admin.rpc("save_school_roles", {
-    p_actor: actor, p_roles: mappings, p_guild: guild.guildId, p_head: head,
+    p_access: rpcAccess(access), p_actor: access.discordId, p_roles: mappings, p_guild: guild.guildId, p_head: head,
   });
   if (result.error) throw new Error("Review existing settings.");
   return Object.keys(mappings).length + " safe mappings confirmed. " + issues.join(", ");

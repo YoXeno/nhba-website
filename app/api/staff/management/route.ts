@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getPortalAccess } from "@/lib/portal-access";
-import { requireHead, rosterMessage, RosterError } from "@/lib/roster/service";
+import { directoryUnavailable, getCoachDirectory, getPortalAccess, rpcAccess } from "@/lib/portal-access";
+import { rosterMessage, RosterError } from "@/lib/roster/service";
 import { syncSchools } from "@/lib/roster/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -12,7 +12,7 @@ async function getAuthorizedStaff() {
   }
 
   if (!access.discordId) return { error: "Missing linked identity", status: 403 as const };
-  return { admin: createAdminClient(), discordId: access.discordId };
+  return { admin: createAdminClient(), access, discordId: access.discordId };
 }
 
 export async function GET() {
@@ -28,20 +28,22 @@ export async function GET() {
 
     const { admin } = auth;
 
-    const [schools, applications, signings, coaches, candidates, controls] = await Promise.all([
+    const [schools, applications, signings, directory, controls] = await Promise.all([
       admin.from("schools").select("*").order("name"),
       admin.from("player_applications").select("id,roblox_username,discord_user_id,school,grade,position,jersey_number,introduction,status,created_at").order("created_at", { ascending: false }),
       admin.from("team_signings").select("id,school,status,signed_at,player_identities(roblox_username)").order("signed_at", { ascending: false }),
-      admin.from("school_staff").select("*").eq("staff_role", "coach").order("school"),
-      admin.from("coach_applications").select("applicant,school,head").eq("status","pending"),
+      getCoachDirectory(admin).catch(() => ({ coaches: [], issues: [directoryUnavailable] })),
       admin.from("league_controls").select("operation,scope,enabled"),
     ]);
 
+    const candidates = await admin.from("coach_applications").select("applicant,school,head")
+      .eq("status", "pending").eq("head", true);
     const error =
       schools.error ||
       applications.error ||
       signings.error ||
-      coaches.error || candidates.error || controls.error;
+      controls.error || (candidates.error?.code !== "PGRST205" && candidates.error);
+    if (candidates.error?.code === "PGRST205") directory.issues.push("Coach applications require the recruitment migration.");
 
     if (error) {
       return NextResponse.json({ error: "Staff data unavailable." }, { status: 503 });
@@ -51,7 +53,7 @@ export async function GET() {
       ...new Set([
         ...(applications.data ?? []).map((item) => item.discord_user_id),
         ...(candidates.data ?? []).map(item => item.applicant),
-        ...(coaches.data ?? []).map((item) => item.discord_user_id),
+        ...directory.coaches.map((item) => item.discord_user_id),
       ].filter(Boolean)),
     ];
 
@@ -74,9 +76,11 @@ export async function GET() {
       signings: (signings.data ?? []).map(({ player_identities, ...signing }) => ({
         ...signing, username: [player_identities].flat()[0]?.roblox_username ?? null,
       })),
-      coaches: coaches.data ?? [],
+      coaches: directory.coaches,
+      coachIssues: directory.issues,
+      isLeadership: auth.access.isLeadership,
       identities: identities ?? [],
-    });
+    }, { headers: { "Cache-Control": "private, no-store" } });
   } catch {
     return NextResponse.json({ error: "Staff service unavailable." }, { status: 503 });
   }
@@ -96,7 +100,7 @@ export async function POST(request: NextRequest) {
       request.headers.get("content-type")?.split(";")[0] !== "application/json") {
     return NextResponse.json({ error: "Invalid origin or request type." }, { status: 403 });
   }
-  const { admin, discordId } = auth;
+  const { admin, discordId, access } = auth;
 
   let body: Record<string, unknown>;
 
@@ -107,13 +111,17 @@ export async function POST(request: NextRequest) {
   }
 
   const action = body?.action;
+  if (typeof action !== "string") return NextResponse.json({ error: "Invalid action." }, { status: 400 });
+  if (["syncschools", "control", "set_school_active"].includes(action) && !access.isLeadership) {
+    return NextResponse.json({ error: "Leadership required." }, { status: 403 });
+  }
   if (action === "syncschools") {
-    try { return NextResponse.json({ message: await syncSchools(admin, discordId) }); }
+    try { return NextResponse.json({ message: await syncSchools(admin, access) }); }
     catch { return NextResponse.json({ error: "Check bot permissions, role names and guild settings." }, { status: 409 }); }
   }
   if (action === "control" && ["registration","recruitment","release"].includes(String(body.operation)) && typeof body.enabled === "boolean") {
     const { error } = await admin.rpc("set_league_control", {
-      p_actor: discordId, p_operation: body.operation, p_scope: body.scope ?? "league", p_enabled: body.enabled,
+      p_access: rpcAccess(access), p_actor: discordId, p_operation: body.operation, p_scope: body.scope ?? "league", p_enabled: body.enabled,
     });
     return error ? NextResponse.json({ error: "Unable to change registration." }, { status: 403 })
       : NextResponse.json({ success: true });
@@ -189,21 +197,17 @@ export async function POST(request: NextRequest) {
           .select("id", { count: "exact", head: true })
           .eq("school", school.name)
           .eq("status", "active"),
-        admin
-          .from("school_staff")
-          .select("discord_user_id", { count: "exact", head: true })
-          .eq("school", school.name)
-          .eq("staff_role", "coach"),
+        getCoachDirectory(admin).catch(() => null),
       ]);
 
-      if (activeSignings.error || assignedCoaches.error) {
+      if (activeSignings.error || !assignedCoaches || assignedCoaches.issues.length) {
         return NextResponse.json(
           { error: "Unable to verify whether this school can be deactivated." },
           { status: 500 },
         );
       }
 
-      if ((activeSignings.count ?? 0) > 0 || (assignedCoaches.count ?? 0) > 0) {
+      if ((activeSignings.count ?? 0) > 0 || assignedCoaches.coaches.some(coach => coach.school === school.name)) {
         return NextResponse.json(
           { error: "Release active players and remove coach assignments before deactivating this school." },
           { status: 409 },
@@ -226,17 +230,15 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true });
   }
 
-  if (action === "assign_coach" || action === "remove_coach" || action === "decline_coach") {
+  if (action === "decline_coach") {
     const id = String(body.discord_user_id ?? "");
     const school = String(body.school ?? "");
-    const head = body.is_head_coach === true;
     if (!/^\d{15,22}$/.test(id) || !school) return NextResponse.json({ error: "Check the coach and school." }, { status: 400 });
     try {
-      if (action === "assign_coach" && head) await requireHead(admin,id,school,false);
       const { error } = await admin.rpc("coaching", {
-        p_actor: discordId, p_action: action, p_coach: id, p_school: school, p_head: head,
+        p_access: rpcAccess(access), p_actor: discordId, p_action: action, p_coach: id, p_school: school, p_head: true,
       });
-      if (error) throw new RosterError(error.code === "23505" ? "A head coach is already assigned." : rosterMessage(error.message));
+      if (error) throw new RosterError(rosterMessage(error.message));
       return NextResponse.json({ success: true });
     } catch (e) {
       return NextResponse.json({ error: e instanceof RosterError ? e.message : "Cannot confirm coach." }, { status: 409 });

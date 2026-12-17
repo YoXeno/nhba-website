@@ -42,7 +42,7 @@ if (!listResponse.ok) {
 }
 
 const existingCommands = await listResponse.json();
-for (const definition of [command, { name: "syncschools", type: 1, description: "Staff only. Match existing Discord school roles to NHBA schools" }]) {
+for (const definition of [command, { name: "syncschools", type: 1, description: "Founders and Overseers only. Match existing Discord school roles to NHBA schools" }]) {
 const existing = Array.isArray(existingCommands)
   ? existingCommands.find((item) => item.name === definition.name && item.type === definition.type)
   : null;

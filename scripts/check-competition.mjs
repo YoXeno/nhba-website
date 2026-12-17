@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { database, fixture } from "./test-database.mjs";
+import { database, fixture, leader, head, mapHeads } from "./test-database.mjs";
 import { combineExports, fields } from "../lib/results/box-score.ts";
 
 const line = (id,points,plus=0) => ({
@@ -67,8 +67,8 @@ test("one season, weekly releases, immutable snapshots, review, corrections and 
   const db=await database(); t.after(()=>db.close()); await fixture(db,18);
   const sql=async(q,args=[])=>(await db.query(q,args)).rows;
   const run=async(q,args=[])=>(await sql(q,args))[0];
-  const start="select start_competition(md5('1')::uuid,1)";
-  await assert.rejects(run("select start_competition(md5('2')::uuid,1)"),{code:"42501"});
+  const start=`select start_competition('${JSON.stringify(leader)}',md5('1')::uuid,1)`;
+  await assert.rejects(run(`select start_competition('${JSON.stringify(leader)}',md5('2')::uuid,1)`),{code:"42501"});
   await run(start);
   const ranks=()=>sql("select school,start_rank,division from season_teams join schools on school=id order by start_rank");
   const initial=await ranks();
@@ -86,12 +86,12 @@ test("one season, weekly releases, immutable snapshots, review, corrections and 
   }
   const g=games[0];
   const command=async (id,action,version,data={},actor=1,originals=null) => (await run(
-    "select result_command(md5($1)::uuid,$2,$3,$4,$5,$6,$7,$8) as response",
-    [String(actor),id,action,version,action+version,"Synthetic evidence",JSON.stringify(data),originals])).response;
-  const close="select close_competition_week(md5('1')::uuid,1,1)";
+    "select result_command($9,md5($1)::uuid,$2,$3,$4,$5,$6,$7,$8) as response",
+    [String(actor),id,action,version,action+version,"Synthetic evidence",JSON.stringify(data),originals,actor===1?leader:head(actor)])).response;
+  const close=`select close_competition_week('${JSON.stringify(leader)}',md5('1')::uuid,1,1)`;
   await assert.rejects(run(close),/unresolved/);
   await db.exec("reset role");
-  await sql("insert into school_staff(discord_user_id,school) select '1000000000000002',name from schools where id=$1",[g.home]);
+  await mapHeads(db, [[2,(await db.query("select name from schools where id=$1",[g.home])).rows[0].name]]);
   await sql("insert into team_signings(player_auth_user_id,school,signed_by_discord_id) select md5(n::text)::uuid,s.name,'1000000000000002' from generate_series(3,14) n join schools s on s.id=case when n<=8 then $1::uuid else $2::uuid end",[g.home,g.away]);
   await db.exec("insert into player_suspensions(player,games,issued_by,evidence) select player_slug,2,md5('1')::uuid,'Test' from player_identities where roblox_user_id='14'; set role service_role");
   await sql("update competition_games set state='scheduled',tipoff=now() where id=$1",[g.id]);
@@ -141,7 +141,7 @@ test("one season, weekly releases, immutable snapshots, review, corrections and 
   assert.equal(await rating(),updated);
   assert.equal((await run("select current_rankings() r")).r.week,1);
   await db.exec("reset role; update competition_seasons set archived=true; set role service_role");
-  await run("select start_competition(md5('1')::uuid,2)");
+  await run(`select start_competition('${JSON.stringify(leader)}',md5('1')::uuid,2)`);
   assert.equal((await run("select count(*)::int n from season_teams")).n,64);
   assert.equal((await run("select b.elo=1500+(a.elo-1500)*0.5 ok from season_teams a join season_teams b using(school) where a.season=1 and b.season=2 and a.school=$1",[g.home])).ok,true);
   assert.equal((await run("select count(*)::int n from ranking_releases where season=1")).n,2);
@@ -149,15 +149,15 @@ test("one season, weekly releases, immutable snapshots, review, corrections and 
 
 test("suspended-player FFL requires a separate ruling and the winning coach's mercy choice", async t => {
   const db = await database(); t.after(()=>db.close()); await fixture(db,16);
-  await db.exec("select start_competition(md5('1')::uuid,1);reset role");
+  await db.exec(`select start_competition('${JSON.stringify(leader)}',md5('1')::uuid,1);reset role`);
   const {rows:[game]}=await db.query("select * from competition_games where week=1 limit 1");
-  await db.query("insert into school_staff(discord_user_id,school) select '1000000000000002',name from schools where id=$1",[game.home]);
+  await mapHeads(db, [[2,(await db.query("select name from schools where id=$1",[game.home])).rows[0].name]]);
   await db.query("insert into team_signings(player_auth_user_id,school,signed_by_discord_id) select md5(n::text)::uuid,s.name,'1000000000000002' from generate_series(3,14) n join schools s on s.id=case when n<=8 then $1::uuid else $2::uuid end",[game.home,game.away]);
   await db.exec("insert into player_suspensions(player,games,issued_by,evidence) select player_slug,2,md5('1')::uuid,'Test' from player_identities where roblox_user_id='14';set role service_role");
   await db.query("update competition_games set state='scheduled',tipoff=now() where id=$1",[game.id]);
   const act=async (action,version,data={},actor=1,raw=null)=>(await db.query(
-    "select result_command(md5($1)::uuid,$2,$3,$4,$5,$6,$7,$8) r",
-    [String(actor),game.id,action,version,action+version,"Test evidence",JSON.stringify(data),raw])).rows[0].r;
+    "select result_command($9,md5($1)::uuid,$2,$3,$4,$5,$6,$7,$8) r",
+    [String(actor),game.id,action,version,action+version,"Test evidence",JSON.stringify(data),raw,actor===1?leader:head(actor)])).rows[0].r;
   await act("start",0);
   const ctx=await act("context",1);
   const exportFile=segment(ctx,55,20);

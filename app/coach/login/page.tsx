@@ -16,11 +16,11 @@ export default async function CoachLoginPage() {
         <p className="text-xs font-bold uppercase tracking-widest text-red-500">NHBA Coaching</p>
         <h1 className="mt-3 text-3xl font-black">Coach Login</h1>
         <p className="mt-3 text-sm leading-6 text-gray-400">
-          Open the coaching dashboard for your assigned school.
+          Use the Discord account with the Head Coach role and exactly one mapped NHBA school role.
         </p>
         {access.signedIn ? (
           <p className="mt-6 rounded-lg bg-red-500/10 p-4 text-sm text-red-300">
-            No official coaching assignment was found for this account. Contact NHBA administration.
+            {access.coachIssue ?? "Your current coaching roles could not be confirmed. Contact league staff to check your assignment."}
           </p>
         ) : (
           <a href="/api/auth/discord?next=/coach" className="mt-7 block rounded-lg bg-[#5865F2] px-5 py-3 text-center text-sm font-bold">

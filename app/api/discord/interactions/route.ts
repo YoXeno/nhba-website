@@ -1,6 +1,7 @@
 import { createPublicKey, verify } from "node:crypto";
 import { syncSchools } from "@/lib/roster/roles";
-import { coachAction, requireHead, RosterError } from "@/lib/roster/service";
+import { getDiscordAccess } from "@/lib/portal-access";
+import { coachAction, RosterError } from "@/lib/roster/service";
 import { after, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -13,7 +14,6 @@ type Interaction = {
   application_id?: string;
   type?: number;
   guild_id?: string;
-  user?: { id?: string };
   member?: { user?: { id?: string } };
   data?: { name?: string; options?: Option[] };
 };
@@ -37,27 +37,6 @@ function signatureIsValid(rawBody: string, signature: string | null, timestamp: 
   }
 }
 
-
-async function getActiveSchools(search = ""): Promise<string[]> {
-  try {
-    const admin = createAdminClient();
-    let query = admin
-      .from("schools")
-      .select("name")
-      .eq("is_active", true)
-      .order("name")
-      .limit(100);
-
-    if (search) query = query.ilike("name", `%${search}%`);
-
-    const { data, error } = await query;
-    if (error) return [];
-
-    return (data ?? []).map((school) => school.name);
-  } catch {
-    return [];
-  }
-}
 
 function deferred(interaction: Interaction, work: () => Promise<string>) {
   const app = process.env.DISCORD_APPLICATION_ID;
@@ -109,26 +88,25 @@ export async function POST(request: Request) {
   if (interaction.type === 2 && interaction.data?.name === "syncschools") {
     const actor = interaction.member?.user?.id;
     if (!actor) return reply("Staff only.");
-    return deferred(interaction, () => syncSchools(createAdminClient(), actor));
+    return deferred(interaction, async () => {
+      const access = await getDiscordAccess(actor);
+      if (!access.isLeadership) return "Only NHBA leadership can sync schools.";
+      return syncSchools(createAdminClient(), access);
+    });
   }
   if (interaction.type === 4 && interaction.data?.name === "sign") {
     const search = interaction.data.options?.find((option) => option.focused)?.value?.toLowerCase() ?? "";
-    const activeSchools = await getActiveSchools(search);
-    const choices = activeSchools
-      .slice(0, 25)
-      .map((school) => ({ name: school, value: school }));
+    const actor = interaction.member?.user?.id;
+    const access = actor && await getDiscordAccess(actor).catch(() => null);
+    const school = access && access.isHeadCoach && access.school;
+    const choices = school && school.toLowerCase().includes(search) ? [{ name: school, value: school }] : [];
     return NextResponse.json({ type: 8, data: { choices } });
   }
   if (interaction.type !== 2 || interaction.data?.name !== "sign") {
     return reply("That NHBA command is not available.");
   }
 
-  const configuredGuild = process.env.DISCORD_GUILD_ID;
-  if (!configuredGuild || interaction.guild_id !== configuredGuild) {
-    return reply("This command is only available in the configured NHBA server.");
-  }
-
-  const actorDiscordId = interaction.member?.user?.id ?? interaction.user?.id;
+  const actorDiscordId = interaction.member?.user?.id;
   const playerDiscordId = interaction.data.options?.find((option) => option.name === "player")?.value;
   const school = interaction.data.options?.find((option) => option.name === "school")?.value;
   if (
@@ -140,10 +118,11 @@ export async function POST(request: Request) {
   }
 
   return deferred(interaction, async () => {
-    await requireHead(createAdminClient(), actorDiscordId, school);
+    const access = await getDiscordAccess(actorDiscordId);
+    if (!access.isHeadCoach || access.school !== school) return "Current Head Coach and school roles required.";
     const { data } = await createAdminClient().from("player_applications").select("id")
       .eq("discord_user_id", playerDiscordId).eq("school", school).eq("status", "pending").maybeSingle();
     if (!data) return "Cannot issue this offer. Check the school and pending application.";
-    return coachAction(actorDiscordId,school,"offer",data.id);
+    return coachAction(access,"offer",data.id);
   });
 }

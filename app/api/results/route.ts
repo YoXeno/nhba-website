@@ -1,3 +1,4 @@
+import { rpcAccess } from "@/lib/portal-access";
 import { combineExports, digest } from "@/lib/results/box-score";
 import { authorizedPost, databaseError, failure, reply } from "@/lib/results/http";
 
@@ -5,14 +6,17 @@ const actions = new Set(["context","propose","confirm","start","submit","correct
   "flag","verify","forfeit","double-forfeit","ffl","choose","replay"]);
 
 export async function POST(request: Request) {
-  return authorizedPost(request, async (admin, actor, body) => {
+  return authorizedPost(request, async (admin, actor, body, access) => {
     const { game, action, version, reason } = body;
     if (typeof game !== "string" || !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(game) ||
         typeof action !== "string" || !actions.has(action) ||
         (reason !== undefined && (typeof reason !== "string" || reason.length > 1500))) {
       return failure(400,"Invalid game or decision.");
     }
-    const args = { p_actor: actor, p_game: game };
+    if (!access.isStaff && !["context","propose","confirm","start","submit","dispute","choose"].includes(action)) {
+      return failure(403, "Staff required.");
+    }
+    const args = { p_access: rpcAccess(access), p_actor: actor, p_game: game };
     const { data: ctx, error } = await admin.rpc("result_command", { ...args, p_action: "context" });
     if (error) return databaseError(error);
     if (action === "context") {

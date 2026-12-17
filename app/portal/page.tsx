@@ -8,7 +8,7 @@ type Application = { school: string; status: string };
 type Account = {
   username: string | null; ready: boolean; school: string | null; pending: boolean;
   isStaff: boolean; isCoach: boolean; applications: Application[];
-  coaching: (Application & { head: boolean })[];
+  coaching: (Application & { head?: boolean })[];
   offers: { id: string; school: string; expires_at: string }[];
 };
 
@@ -22,6 +22,14 @@ export default function Portal() {
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
   const directory = useSchools();
+  useEffect(() => {
+    function recheckAccess() {
+      setAccount(undefined);
+      setRevision(v => v + 1);
+    }
+    window.addEventListener("focus", recheckAccess);
+    return () => window.removeEventListener("focus", recheckAccess);
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
     fetch("/api/recruitment", { cache: "no-store", signal: controller.signal })
@@ -85,21 +93,18 @@ export default function Portal() {
               {account.applications.map((a,i) => <p key={i} className="mt-2 text-slate-300">{a.school} · {a.status}</p>)}
             </section>
             <section className={panel} id="coaching">
-              <h2 className="text-2xl font-bold">Apply to coach</h2>
-              <p className="mt-2 text-slate-300">League staff review your linked username, school choice and requested position. Applying does not grant team access.</p>
-              {account.coaching.map((c,i) => <p key={i} className="mt-3 font-bold">{c.school} · {c.head ? "Head" : "Assistant"} · {c.status}</p>)}
+              <h2 className="text-2xl font-bold">Apply to be a head coach</h2>
+              <p className="mt-2 text-slate-300">League staff review your linked username and school choice. Portal access requires the Head Coach role and exactly one mapped school role in Discord.</p>
+              {account.coaching.filter(c => c.head !== false).map((c,i) => <p key={i} className="mt-3 font-bold">{c.school} · Head coach · {c.status}</p>)}
               {directory.status === "error" && <button className="underline" onClick={directory.retry}>Reload schools</button>}
-              <form className="mt-5 grid gap-4 sm:grid-cols-2" onSubmit={e => {
+              <form className="mt-5 grid items-end gap-4 sm:grid-cols-2" onSubmit={e => {
                 e.preventDefault();
                 const form = new FormData(e.currentTarget);
-                void send({action:"apply", school: form.get("school"), head: form.get("role") === "head"});
+                void send({action:"apply", school: form.get("school"), head: true});
               }}>
                 <label>School<select name="school" className={input} required>
                   <option value="">Select school</option>
                   {directory.schools.map(s => <option key={s.id}>{s.name}</option>)}
-                </select></label>
-                <label>Position<select name="role" className={input}>
-                  <option value="head">Head coach</option><option value="assistant">Assistant coach</option>
                 </select></label>
                 <button className={button} disabled={busy || !directory.schools.length}>Submit coaching application</button>
               </form>

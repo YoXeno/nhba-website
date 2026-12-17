@@ -11,12 +11,12 @@ export default async function CoachPage() {
 
   if (!access.signedIn) redirect("/coach/login");
 
-  if (!access.isCoach || !access.school || !access.discordId) {
+  if (!access.isCoach || !access.isHeadCoach || !access.school || !access.discordId) {
     return (
       <main className="min-h-screen bg-[#080d18] p-8 text-white">
         <h1 className="text-3xl font-black">Access Denied</h1>
         <p className="mt-3 text-gray-400">
-          Your Discord account does not have an official coaching assignment.
+          {access.coachIssue ?? "Your Discord account needs the Head Coach role and exactly one mapped school role. Contact league staff if you need help."}
         </p>
         <Link href="/" className="mt-6 inline-block text-red-400">Return Home</Link>
       </main>
@@ -39,7 +39,7 @@ export default async function CoachPage() {
           <h2 className="mt-2 text-2xl font-black">{access.school}</h2>
         </div>
 
-        <CoachRosterPanel />
+        <CoachRosterPanel key={access.school} school={access.school} />
 
         <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {sections.map(([title, description]) => (
