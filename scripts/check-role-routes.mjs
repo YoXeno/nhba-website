@@ -18,7 +18,7 @@ const coach = {
 };
 const control = { action: "control", operation: "registration", enabled: true };
 
-function fixture({ errors = {}, useRealSync = false, saveError = null, readBack = true } = {}) {
+function fixture({ errors = {}, useRealSync = false, saveError = null, readBack = true, competition } = {}) {
   const schools = Array.from({ length: 32 }, (_, i) => ({
     id: String(i), name: "School " + i, is_active: true, discord_role_id: null,
   }));
@@ -41,17 +41,22 @@ function fixture({ errors = {}, useRealSync = false, saveError = null, readBack 
     from(table) {
       calls.push(table);
       const rows = {
+        ...competition?.tables,
         schools, player_applications: [{discord_user_id:actor}],
         player_identities: [{discord_user_id:actor,linked_at:"2026-12-09T06:00:00Z",verified_at:"2026-12-13T06:00:00Z"}],
       };
       const query = { data: rows[table] ?? [], error: errors[table] ?? null };
-      for (const method of ["select", "eq", "in", "order", "limit", "insert", "update", "maybeSingle"]) {
+      for (const method of ["select", "eq", "in", "or", "order", "limit", "insert", "update", "maybeSingle"]) {
         query[method] = () => query;
       }
       return query;
     },
     async rpc(name,args) {
       calls.push(name);
+      if (name === "result_command" && competition) {
+        competition.actions.push(args);
+        return { data: args.p_action === "context" ? competition.context : { state: "pending" } };
+      }
       if (name === "save_school_roles") {
         assert.equal(args.p_actor,actor);
         assert.equal(Object.keys(args.p_roles).length,32);
@@ -170,6 +175,44 @@ test("coach reads and offers stop on removal, reassignment invalidates stale sch
     assert.equal((await request("coach/roster", offer)).status, 403);
     assert.deepEqual(calls, []);
   }
+});
+
+test("assigned games and previews stay school scoped and submissions recalculate scores", async () => {
+  const { fields } = await import("../lib/results/box-score.ts");
+  const context = { side: "home", version: 1, state: "playing", home: "a", away: "b",
+    roster: ["home","away"].map((side,i) => ({ side, username: "Player"+i, roblox: String(i),
+      player: "private"+i, suspensions: i ? ["held"] : [] })) };
+  const competition = { context, actions: [], tables: { competition_seasons: { season: 1, closed_week: 0 },
+    competition_games: [{ id,home:"0",away:"1" },{ id:"other",home:"2",away:"3" }] } };
+  const f = fixture({ competition });
+  Object.assign(f.schools[0], { name: school, discord_role_id: coach.schoolRoleId });
+  const send = body => f.request("results",body);
+  f.grant(leader);
+  assert.equal((await send({action:"assigned"})).status,403);
+  f.grant(coach);
+  const list = await (await send({action:"assigned",school:"School 2"})).json();
+  assert.deepEqual(list.games.map(g=>g.id),[id]);
+  const team = (School,i,Score) => ({School,Score,Players:[{RobloxUserId:String(i),
+    ...Object.fromEntries(fields.map(k=>[k,0])),FreeThrowsAttempted:Score,FreeThrowsMade:Score}]});
+  const file = JSON.stringify({FirstQuarter:1,QuartersPlayed:4,QuarterSeconds:360,Home:team("a",0,32),Away:team("b",1,20)});
+  const body = {game:id,action:"preview",version:1,exports:[file],home:999};
+  const preview = await (await send(body)).json();
+  assert.equal(preview.home,32);
+  assert.deepEqual(preview.violations,["away"]);
+  assert.equal(preview.lines[0].points,32);
+  assert.doesNotMatch(JSON.stringify(preview),/private|roblox|held|hashes/);
+  assert.equal((await send({...body,version:0})).status,409);
+  assert.equal((await send({...body,exports:["{}"]})).status,422);
+  context.side=null;
+  f.grant({...coach,...leader});
+  assert.equal((await send({...body,action:"submit"})).status,403);
+  assert.ok(competition.actions.every(a=>a.p_action==="context"));
+  context.side="home";
+  assert.equal((await send({...body,action:"submit"})).status,200);
+  const write=competition.actions.at(-1);
+  assert.equal(write.p_action,"submit");
+  assert.equal(write.p_data.home,32);
+  assert.deepEqual(write.p_originals,[file]);
 });
 
 test("unprivileged sessions cannot forge result or season authorization in the body", async () => {
