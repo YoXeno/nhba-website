@@ -51,7 +51,8 @@ export async function POST(request: Request) {
           side: staff ? null : g.home === team?.id ? "home" : "away", proposedBy: g.proposed_by,
           rejection: g.state === "rejected" ? g.rejection_note : null,
           violations: g.candidate?.violations ?? [], choice: g.choice, complete: g.candidate?.complete,
-          review: g.candidate?.review, quarters: g.candidate?.quarters,
+          review: g.candidate?.review, quarters: g.candidate?.quarters, duration:g.candidate?.duration,
+          segmentQuarters:g.candidate?.segmentQuarters,
           canStart: g.state === "scheduled" && g.week <= closed_week + 1 && Date.parse(g.tipoff) <= Date.now(),
           report: report ? boxScore(report) : null,
         };
@@ -93,7 +94,7 @@ export async function POST(request: Request) {
     if (["preview","submit","correct","previewCorrection"].includes(action)) {
       if (!ctx.roster) return failure(409,"Capture the tipoff roster first.");
       originals = body.exports;
-      const report = combineExports(originals,ctx);
+      const report = combineExports(originals,ctx,body.timing);
       if (action === "preview" || action === "previewCorrection") {
         const states = action === "preview" ? ["playing","rejected"] : ["verified","corrected","pending","disputed"];
         if (!states.includes(ctx.state) || ctx.version !== version) return failure(409,"Game changed. Refresh the schedule.");

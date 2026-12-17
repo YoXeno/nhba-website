@@ -213,6 +213,13 @@ test("assigned games and previews stay school scoped and submissions recalculate
   assert.equal(write.p_action,"submit");
   assert.equal(write.p_data.home,32);
   assert.deepEqual(write.p_originals,[file]);
+  const stats=side=>Object.fromEntries(fields.map(k=>[k,JSON.parse(file)[side].Players[0][k]]));
+  const raw=JSON.stringify({Home:{Player0:stats("Home")},Away:{Player1:stats("Away")}});
+  const native={...body,exports:[raw],timing:{quarterSeconds:360,segments:[4]}};
+  assert.deepEqual(await (await send(native)).json(),preview);
+  assert.equal((await send({...native,action:"submit"})).status,200);
+  assert.deepEqual(competition.actions.at(-1).p_originals,[raw]);
+  assert.deepEqual(competition.actions.at(-1).p_data.hashes,write.p_data.hashes);
 });
 
 test("only independent staff review reports, with no access to original uploads or private identity fields",async()=>{

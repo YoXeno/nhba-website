@@ -222,3 +222,45 @@ test("two heads schedule, freeze eligibility, submit, receive a rejection and re
   assert.equal((await row("select reason from game_events where game_id=$1 and action='reject'",[g.id])).reason,"Check final quarter");
   assert.equal((await row("select remaining from suspension_balance")).remaining,1);
 });
+
+test("native username export reproduces supplied 120–135 game without storing usernames",()=>{
+  // Anonymized source rows, in export order.
+  const columns = ["ThreesAttempted","OffensiveRebounds","Fouls","TwosMade","Assists",
+    "FreeThrowsAttempted","FreeThrowsMade","Blocks","Steals","PlusMinus","TwosAttempted",
+    "Turnovers","DefensiveRebounds","ThreesMade"];
+  const rows = [
+    [14,0,0,5,9,1,1,0,0,-15,8,0,0,7],
+    [2,1,2,6,4,2,2,1,0,-15,7,0,3,1],
+    [4,7,3,4,3,2,2,0,0,-15,8,4,5,3],
+    [11,2,4,1,11,0,0,0,0,-15,2,1,1,10],
+    [9,0,1,4,2,0,0,1,0,-15,6,0,1,4],
+    [11,2,0,3,5,0,0,0,0,19,3,0,1,8],
+    [1,0,2,0,17,0,0,0,0,18,4,5,10,0],
+    [20,0,1,7,5,0,0,0,0,18,8,1,2,14],
+    [5,3,1,9,10,10,10,0,0,19,12,0,2,3],
+    [0,0,0,2,0,0,0,0,0,-7,2,0,0,0],
+    [2,2,2,0,2,0,0,0,1,13,1,0,2,2],
+    [0,0,0,1,0,0,0,0,0,-5,1,0,0,0],
+  ];
+  const game={home:"h",away:"a",roster:rows.map((_,i)=>({username:"Player"+i,
+    roblox:String(i+1),player:"public"+i,side:i<5?"home":"away",suspensions:i===0?["held"]:[]}))};
+  const entries=rows.map((row,i)=>["player"+i,Object.fromEntries(columns.map((k,j)=>[k,row[j]]))]);
+  const native={Home:Object.fromEntries(entries.slice(0,5)),Away:Object.fromEntries(entries.slice(5))};
+  const raw=JSON.stringify(native);
+  const timing={quarterSeconds:360,segments:[4]};
+  const result=combineExports([raw],game,timing);
+  assert.deepEqual([result.home,result.away,result.lines.length],[120,135,12]);
+  assert.deepEqual(result.violations,["home"]);
+  assert.equal(result.lines[0].username,"Player0");
+  assert.throws(()=>combineExports([raw],game));
+  assert.throws(()=>combineExports([raw],game,{...timing,segments:[5]}));
+  assert.throws(()=>combineExports([raw.replace("player0","missing")],game,timing));
+  assert.throws(()=>combineExports([raw.replace("player0","player7")],game,timing));
+  assert.throws(()=>combineExports([raw.replace("player0","PLAYER1")],game,timing));
+  assert.throws(()=>combineExports([raw.replace("player0","player1")],game,timing),/Duplicate/);
+  assert.throws(()=>combineExports([raw,raw],game,{...timing,segments:[1,3]}),/Repeated/);
+  native.Home.player1.TwosMade--;
+  const second=JSON.stringify(native);
+  const split=combineExports([raw,second],game,{...timing,segments:[1,3]});
+  assert.deepEqual([split.home,split.away,split.quarters],[238,270,4]);
+});
