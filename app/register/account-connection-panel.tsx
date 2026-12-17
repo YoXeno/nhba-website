@@ -125,9 +125,7 @@ export default function AccountConnectionPanel({
           you don’t apply. The bot uses your Discord ID to verify your server role.
         </p>
         <p className="mt-2 text-sm leading-6 text-gray-400">
-          Discord requires a minimum age of 13, which may be higher where you live. Roblox requires a 13+ account for linking.
-          Check the <Link href="/legal/terms#eligibility" className="underline">age and parent or guardian requirements</Link> before connecting.
-          Use only your own accounts. Never share passwords or sign-in codes.
+          You must be 13 or older and meet platform and local age requirements. If you are under 18 or below the age of majority where you live, get parent or guardian permission before connecting. Review the <Link href="/legal/terms" className="underline">Terms of Service</Link> and <Link href="/legal/privacy" className="underline">Privacy Policy</Link>. Use only your own accounts. Never share passwords or sign-in codes.
         </p>
       </div>
 

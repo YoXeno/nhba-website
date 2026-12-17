@@ -10,7 +10,7 @@ export default function LegalLayout({ children }: { children: ReactNode }) {
         <Link className="underline underline-offset-4" href="/legal/terms">Terms of Service</Link>
         <Link className="underline underline-offset-4" href="/legal/privacy">Privacy Policy</Link>
       </nav>
-      <aside className="mb-8 rounded-lg border border-amber-400/40 p-4 text-sm text-amber-200">Draft for league review. Not yet effective or approved for publication.</aside>
+      <p className="mb-8 text-sm text-slate-400">Effective December 17, 2026</p>
       <div className="space-y-6 leading-relaxed text-slate-200">{children}</div>
     </main>
   );

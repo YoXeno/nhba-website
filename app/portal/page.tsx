@@ -70,7 +70,10 @@ export default function Portal() {
         </nav>
         <p role="status" className="text-amber-200">{notice || (account === undefined ? "Loading account…" : "")}</p>
         {account === null ? (
-          <a className={button} href="/api/auth/discord?next=/portal">Sign in with Discord</a>
+          <>
+            <p className="text-sm leading-6 text-slate-300">Before signing in, read the <Link href="/legal/terms" className="underline">Terms of Service</Link> and <Link href="/legal/privacy" className="underline">Privacy Policy</Link>. You must meet NHBA’s age and guardian requirements.</p>
+            <a className={button} href="/api/auth/discord?next=/portal">Sign in with Discord</a>
+          </>
         ) : account && !account.ready ? (
           <Link className={button} href="/register">Finish account verification</Link>
         ) : account && (
