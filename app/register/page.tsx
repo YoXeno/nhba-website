@@ -109,6 +109,7 @@ export default function RegisterPage() {
           </nav>
         </div>
 
+        <Link href="/portal#coaching" className="mb-6 inline-block font-bold underline">Interested in coaching? Apply here</Link>
         <AccountConnectionPanel onEligibleChange={setAccountEligible} />
 
         {state !== "open" ? (

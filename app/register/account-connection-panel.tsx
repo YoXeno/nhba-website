@@ -147,9 +147,9 @@ export default function AccountConnectionPanel({
         </a>
       ) : null}
 
-      {!loading && status.signedIn && status.verified && !status.roleSynced ? (
+      {!loading && status.signedIn && status.verified ? (
         <button type="button" onClick={retryVerification} disabled={syncing} className="mt-5 rounded-lg border border-white/15 px-5 py-3 text-sm font-bold transition hover:bg-white/10 disabled:opacity-60">
-          {syncing ? "Verifying with Discord…" : "Retry Discord Server Verification"}
+          {syncing ? "Verifying with Discord…" : status.roleSynced ? "Recheck Discord role" : "Retry Discord Server Verification"}
         </button>
       ) : null}
 

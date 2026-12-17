@@ -27,6 +27,7 @@ export default async function CoachLoginPage() {
             Continue with Discord
           </a>
         )}
+        <Link href="/portal#coaching" className="mt-7 block text-center font-bold underline">Apply to coach</Link>
         <Link href="/" className="mt-7 block text-center text-sm text-gray-400">Return Home</Link>
       </div>
     </main>

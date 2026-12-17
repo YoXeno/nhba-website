@@ -1,4 +1,5 @@
 
+import { getDiscordMemberRoles } from "@/lib/discord";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
@@ -173,6 +174,11 @@ export async function POST(request: Request) {
         },
         { status: 409 },
       );
+    }
+
+    const membership = await getDiscordMemberRoles(identity.discord_user_id);
+    if (!membership.ok || !membership.roles.includes(process.env.DISCORD_VERIFIED_ROLE_ID ?? "")) {
+      return NextResponse.json({ error: "Join the NHBA Discord and retry server verification." }, { status: 409 });
     }
 
     // Create the pending application.

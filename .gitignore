@@ -43,3 +43,6 @@ next-env.d.ts
 
 # local archives
 *.zip
+
+# Supabase CLI state
+/supabase/.temp/

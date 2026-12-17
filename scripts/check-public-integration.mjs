@@ -62,3 +62,9 @@ await check("/api/auth/discord", 307, {}, (response) =>
 await check("/auth/callback", 307, {}, redirectedTo("/register", "account_error", "discord"));
 await check("/api/roblox", 307, {}, redirectedTo("/api/auth/discord"));
 await check("/api/roblox/callback", 307, {}, redirectedTo("/register", "roblox_result", "state_error"));
+
+await check("/api/recruitment",401);
+await check("/api/recruitment",403,emptyPost);
+await check("/api/coach/roster",401);
+await check("/api/coach/roster",403,emptyPost);
+await check("/auth/callback?next=//example.org",307,{},response => new URL(response.headers.get("location")).pathname==="/register");

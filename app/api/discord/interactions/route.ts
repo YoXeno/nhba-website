@@ -1,5 +1,7 @@
 import { createPublicKey, verify } from "node:crypto";
-import { NextResponse } from "next/server";
+import { syncSchools } from "@/lib/roster/roles";
+import { coachAction, requireHead, RosterError } from "@/lib/roster/service";
+import { after, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 
@@ -57,6 +59,24 @@ async function getActiveSchools(search = ""): Promise<string[]> {
   }
 }
 
+function deferred(interaction: Interaction, work: () => Promise<string>) {
+  const app = process.env.DISCORD_APPLICATION_ID;
+  if (!interaction.id || !/^\d{15,22}$/.test(interaction.id) || !app || app !== interaction.application_id || !interaction.token) return reply("Command unavailable.");
+  const token = encodeURIComponent(interaction.token);
+  after(async () => {
+    let content = "Cannot confirm. Check your NHBA portal before retrying.";
+    try {
+      const { error } = await createAdminClient().from("recruitment_interactions").insert({ id: interaction.id });
+      content = error ? "Request already received or unavailable. Check the portal." : await work();
+    } catch (e) { if (e instanceof RosterError) content = e.message; }
+    await fetch("https://discord.com/api/v10/webhooks/" + app + "/" + token + "/messages/@original", {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, redirect: "error",
+      body: JSON.stringify({ content: content.slice(0,1900), allowed_mentions: { parse: [] } }),
+    }).catch(() => undefined);
+  });
+  return NextResponse.json({ type: 5, data: { flags: ephemeral } });
+}
+
 function reply(content: string) {
   return NextResponse.json({ type: 4, data: { content, flags: ephemeral } });
 }
@@ -82,6 +102,15 @@ export async function POST(request: Request) {
   }
 
   if (interaction.type === 1) return NextResponse.json({ type: 1 });
+  if (!process.env.DISCORD_GUILD_ID || interaction.guild_id !== process.env.DISCORD_GUILD_ID ||
+      !process.env.DISCORD_APPLICATION_ID || interaction.application_id !== process.env.DISCORD_APPLICATION_ID) {
+    return reply("Use this command in the NHBA server.");
+  }
+  if (interaction.type === 2 && interaction.data?.name === "syncschools") {
+    const actor = interaction.member?.user?.id;
+    if (!actor) return reply("Staff only.");
+    return deferred(interaction, () => syncSchools(createAdminClient(), actor));
+  }
   if (interaction.type === 4 && interaction.data?.name === "sign") {
     const search = interaction.data.options?.find((option) => option.focused)?.value?.toLowerCase() ?? "";
     const activeSchools = await getActiveSchools(search);
@@ -110,10 +139,11 @@ export async function POST(request: Request) {
     return reply("Choose a valid player and NHBA school.");
   }
 
-  const activeSchools = await getActiveSchools();
-  if (!activeSchools.includes(school)) {
-    return reply("Choose an active school from the NHBA directory.");
-  }
-
-  return reply("Direct signing is disabled. Players must accept an offer to join a roster.");
+  return deferred(interaction, async () => {
+    await requireHead(createAdminClient(), actorDiscordId, school);
+    const { data } = await createAdminClient().from("player_applications").select("id")
+      .eq("discord_user_id", playerDiscordId).eq("school", school).eq("status", "pending").maybeSingle();
+    if (!data) return "Cannot issue this offer. Check the school and pending application.";
+    return coachAction(actorDiscordId,school,"offer",data.id);
+  });
 }

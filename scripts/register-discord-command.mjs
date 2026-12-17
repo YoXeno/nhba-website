@@ -14,7 +14,7 @@ const headers = {
 };
 const command = {
   name: "sign",
-  description: "Sign a verified player to a school roster",
+  description: "Offer a verified applicant a roster spot for 48 hours",
   type: 1,
   options: [
     {
@@ -42,19 +42,21 @@ if (!listResponse.ok) {
 }
 
 const existingCommands = await listResponse.json();
+for (const definition of [command, { name: "syncschools", type: 1, description: "Staff only. Match existing Discord school roles to NHBA schools" }]) {
 const existing = Array.isArray(existingCommands)
-  ? existingCommands.find((item) => item.name === command.name && item.type === command.type)
+  ? existingCommands.find((item) => item.name === definition.name && item.type === definition.type)
   : null;
 const response = await fetch(existing ? `${baseUrl}/${encodeURIComponent(existing.id)}` : baseUrl, {
   method: existing ? "PATCH" : "POST",
   headers,
-  body: JSON.stringify(command),
+  body: JSON.stringify(definition),
   cache: "no-store",
 });
 
 if (!response.ok) {
-  console.error(`Discord could not register /sign (${response.status}).`);
+  console.error(`Discord could not register /${definition.name} (${response.status}).`);
   process.exit(1);
 }
 
-console.log("Registered the /sign command in the configured NHBA Discord server.");
+console.log(`Registered /${definition.name} in the configured NHBA Discord server.`);
+}

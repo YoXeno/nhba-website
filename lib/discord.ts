@@ -55,7 +55,7 @@ export async function getDiscordMemberRoles(
       `${DISCORD_API}/guilds/${guildId}/members/${discordUserId}`,
       {
         headers: { Authorization: `Bot ${token}` },
-        cache: "no-store",
+        cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5000),
       },
     );
 
@@ -65,10 +65,9 @@ export async function getDiscordMemberRoles(
 
     const member = await response.json();
 
-    return {
-      ok: true,
-      roles: Array.isArray(member.roles) ? member.roles : [],
-    };
+    if (member?.user?.id !== discordUserId || member.user.bot || member.user.system || member.pending ||
+        !Array.isArray(member.roles) || !member.roles.every(validDiscordId)) return { ok: false, reason: "member_missing" };
+    return { ok: true, roles: member.roles };
   } catch {
     return { ok: false, reason: "unavailable" };
   }
@@ -115,7 +114,7 @@ async function changeDiscordRole(
       {
         method,
         headers: { Authorization: `Bot ${token}` },
-        cache: "no-store",
+        cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5000),
       },
     );
 
