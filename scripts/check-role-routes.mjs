@@ -382,7 +382,16 @@ test("public games hide submissions, aggregate approved lines and replace correc
   assert.equal((await get()).score.lines,undefined);
   assert.equal((await get("?game="+id)).score.lines[0].points,3);
   assert.equal((await stats()).players[0].totals.PlusMinus,-1);
-  assert.equal((await stats()).teams[0].wins,1);
+  const {leaders}=f.load("@/app/statistics/leaders");
+  const data=await stats();
+  assert.equal(data.teams[0].wins,1);
+  assert.equal(leaders(data,true,"FG%")[0].value,50);
+  assert.equal(leaders(data,true,"3P%")[0].value,50);
+  assert.deepEqual(leaders(data,true,"FT%"),[]);
+  assert.equal(leaders(data,false,"Win Percentage")[0].value,100);
+  assert.equal(leaders(data,false,"Point Differential")[1].value,-1);
+  data.players.push({...data.players[0],slug:"another"});
+  assert.deepEqual(leaders(data,true,"Points").map(row=>row.position),[1,1]);
   assert.equal((await get("?view=stats&division=Division+II")).players.length,0);
   row.state="corrected";
   line.ThreesMade=2;

@@ -1,6 +1,9 @@
+import Link from "next/link";
 import { FeedPanel, SchoolName, type FeedProps, type PublicSchool } from "./feed";
 
 export type Ranking = {
+  region?: string;
+  division?: string;
   position: number;
   school: PublicSchool;
   record: string | null;
@@ -61,7 +64,8 @@ export function Statistics({ feed, pending, category, subject }: FeedProps<Stati
             {rows.map(({ id, name, position, value, unit }) => (
               <tr key={id}>
                 <td>{position ?? "—"}</td>
-                <th scope="row">{name}</th>
+                <th scope="row"><Link className="feed-school" prefetch={false}
+                  href={(subject==="Player" ? "/players/" : "/schools/")+encodeURIComponent(id)}>{name}</Link></th>
                 <td>{value == null ? "—" : <>{value}{unit && unit !== "%" ? " " : ""}{unit}</>}</td>
               </tr>
             ))}
