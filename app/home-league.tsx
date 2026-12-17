@@ -4,6 +4,7 @@ import Link from "next/link";
 import { unpublished, type Feed } from "./league-data/feed";
 import { Schedule, Scores, type Matchup, type VerifiedScore } from "./league-data/games";
 import { Rankings, type Ranking } from "./league-data/tables";
+import { useRankings } from "./rankings/published";
 import HomeShowcase from "./home-showcase";
 import { useSchools } from "./schools/use-schools";
 
@@ -14,8 +15,10 @@ type HomeLeagueProps = {
 };
 
 export default function HomeLeague({
-  upcoming = unpublished, results = unpublished, rankings = unpublished,
+  upcoming = unpublished, results = unpublished, rankings: provided,
 }: HomeLeagueProps) {
+  const published = useRankings(5);
+  const rankings = provided ?? published;
   const directory = useSchools();
   const schoolCount = directory.schools.length;
 
