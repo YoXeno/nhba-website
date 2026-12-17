@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ChoiceGroup, EmptyPanel, FieldSelect, LeaguePage } from "../league-ui";
-import { unpublished } from "../league-data/feed";
+import { project, useStats } from "../league-data/live";
+import { usePublishedField } from "../rankings/published";
+import { leaders } from "./leaders";
 import { Statistics } from "../league-data/tables";
 
 const playerCategories = [
@@ -26,7 +28,6 @@ const teamCategories = [
   "Points Against",
   "Point Differential",
   "Elo Rating",
-  "Strength of Schedule",
 ];
 
 const playerGuide = [
@@ -43,6 +44,24 @@ const teamGuide = [
   ["Team scoring", "PF · PA · PD", "Points for, points against and the difference between them."],
   ["Team ratings", "Elo · SOS", "Elo measures relative team strength. Strength of schedule reflects the competition a team faces."],
 ];
+
+function Leaderboard({players,category,region,division}:{players:boolean;category:string;region:string;division:string}) {
+  const feed=useStats(region,division);
+  return <Statistics feed={project(feed,([data])=>leaders(data,players,category))}
+    subject={players ? "Player" : "Team"} category={category} pending={
+      <EmptyPanel title={`No verified ${players ? "player" : "team"} statistics available`}>
+        <span className="mb-2 block font-semibold text-slate-300">{category} · {region} · {division}</span>
+        Leaderboards will appear here once NHBA publishes approved game statistics.
+      </EmptyPanel>
+    } />;
+}
+
+function ReleasedElo({region,division}:{region:string;division:string}) {
+  const feed=usePublishedField(region,division);
+  return <Statistics subject="Team" category="Published Elo" feed={project(feed,rows=>rows.map(r=>({
+    position:r.position, id:r.school.slug, name:r.school.name, value:r.rating, unit:"",
+  })))} pending={<EmptyPanel title="Elo pending">No published rankings yet.</EmptyPanel>} />;
+}
 
 export default function StatisticsPage() {
   const [view, setView] = useState("Players");
@@ -93,19 +112,10 @@ export default function StatisticsPage() {
             onChange={setDivision}
           />
         </div>
-        <Statistics
-          feed={unpublished}
-          subject={players ? "Player" : "Team"}
-          category={category}
-          pending={
-            <EmptyPanel title={`No verified ${players ? "player" : "team"} statistics available`}>
-              <span className="mb-2 block font-semibold text-slate-300">
-                {category} · {region} · {division}
-              </span>
-              Leaderboards will appear here once NHBA publishes approved game statistics.
-            </EmptyPanel>
-          }
-        />
+        <p className="league-copy mb-4">{category==="Elo Rating" ? "National positions from the latest weekly release." :
+          "Season totals from approved results, highest first. Filters use the school represented in each game."}</p>
+        {category==="Elo Rating" ? <ReleasedElo region={region} division={division} />
+          : <Leaderboard players={players} category={category} region={region} division={division} />}
       </section>
 
       <section aria-labelledby="stat-guide">
