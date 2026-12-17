@@ -1,36 +1,35 @@
 import { NextResponse } from "next/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getLinkedDiscord, hasVerifiedPlayerRole } from "@/lib/linked-discord";
 import { createServerClient } from "@/lib/supabase/server";
+
+function disconnected() {
+  return NextResponse.json(
+    { signedIn: false, discordUsername: null, robloxUsername: null, verified: false, roleSynced: false },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
+}
 
 export async function GET() {
   const supabase = await createServerClient();
   const { data: { user }, error } = await supabase.auth.getUser();
-  if (error || !user) {
-    return NextResponse.json(
-      { signedIn: false, discordUsername: null, robloxUsername: null, verified: false, roleSynced: false },
-      { headers: { "Cache-Control": "private, no-store" } },
-    );
-  }
+  if (error || !user) return disconnected();
 
   try {
-    const admin = createAdminClient();
-    const { data, error: lookupError } = await admin
-      .from("player_identities")
-      .select("discord_username,roblox_username,verified_at,discord_role_synced_at")
-      .eq("auth_user_id", user.id)
-      .maybeSingle();
+    const { data, error: lookupError } = await getLinkedDiscord(supabase, user);
 
     if (lookupError) throw lookupError;
-    const linked = Boolean(data?.roblox_username && data?.verified_at);
-    const roleSynced = Boolean(data?.discord_role_synced_at);
+    if (!data) return disconnected();
+    const linked = Boolean(data.roblox_user_id && data.roblox_username && data.verified_at);
+    const roleSynced = linked && Boolean(data.discord_role_synced_at) &&
+      await hasVerifiedPlayerRole(data.discord_user_id);
     return NextResponse.json(
       {
         signedIn: true,
-        discordUsername: data?.discord_username ?? null,
-        robloxUsername: data?.roblox_username ?? null,
+        discordUsername: data.discord_username ?? null,
+        robloxUsername: data.roblox_username ?? null,
         verified: linked,
         roleSynced,
-        eligible: linked && roleSynced,
+        eligible: roleSynced,
       },
       { headers: { "Cache-Control": "private, no-store" } },
     );

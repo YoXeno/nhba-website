@@ -1,5 +1,5 @@
 import { createPublicKey, verify } from "node:crypto";
-import { syncSchools } from "@/lib/roster/roles";
+import { SchoolSyncError, syncSchools } from "@/lib/roster/roles";
 import { getDiscordAccess } from "@/lib/portal-access";
 import { coachAction, RosterError } from "@/lib/roster/service";
 import { after, NextResponse } from "next/server";
@@ -47,7 +47,7 @@ function deferred(interaction: Interaction, work: () => Promise<string>) {
     try {
       const { error } = await createAdminClient().from("recruitment_interactions").insert({ id: interaction.id });
       content = error ? "Request already received or unavailable. Check the portal." : await work();
-    } catch (e) { if (e instanceof RosterError) content = e.message; }
+    } catch (e) { if (e instanceof RosterError || e instanceof SchoolSyncError) content = e.message; }
     await fetch("https://discord.com/api/v10/webhooks/" + app + "/" + token + "/messages/@original", {
       method: "PATCH", headers: { "Content-Type": "application/json" }, redirect: "error",
       body: JSON.stringify({ content: content.slice(0,1900), allowed_mentions: { parse: [] } }),

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { directoryUnavailable, getCoachDirectory, getPortalAccess, rpcAccess } from "@/lib/portal-access";
 import { rosterMessage, RosterError } from "@/lib/roster/service";
-import { syncSchools } from "@/lib/roster/roles";
+import { SchoolSyncError, syncSchools } from "@/lib/roster/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 async function getAuthorizedStaff() {
@@ -15,74 +15,94 @@ async function getAuthorizedStaff() {
   return { admin: createAdminClient(), access, discordId: access.discordId };
 }
 
+function respond(body: unknown, status = 200) {
+  return NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
+}
+
+// Discord snowflake timestamps describe the account, never the applicant's age.
+// https://docs.discord.com/developers/reference#snowflakes
+function discordCreated(id: string) {
+  if (!/^\d{15,20}$/.test(id)) return null;
+  const created = Number(BigInt(id) >> BigInt(22)) + 1420070400000;
+  return created <= Date.now() ? new Date(created).toISOString().slice(0, 10) : null;
+}
+
+type Dataset = "applications" | "signings" | "candidates" | "coaches" | "controls" | "identities";
+
 export async function GET() {
   try {
     const auth = await getAuthorizedStaff();
-
-    if ("error" in auth) {
-      return NextResponse.json(
-        { error: auth.error },
-        { status: auth.status },
-      );
-    }
-
+    if ("error" in auth) return respond({ error: auth.error }, auth.status);
     const { admin } = auth;
+    const unavailable: Dataset[] = [];
+    const warnings: string[] = [];
+
+    // A missing recruitment table must not discard a valid school directory.
+    // No raw database messages or linked identifiers go to the runtime logs.
+    async function optional<T>(name: Dataset, query: PromiseLike<{
+      data: T[] | null; error: { code: string } | null;
+    }>): Promise<T[]> {
+      try {
+        const { data, error } = await query;
+        if (!error && Array.isArray(data)) return data;
+        if (name === "candidates" && ["PGRST205", "42P01"].includes(error?.code ?? "")) {
+          warnings.push("Coach applications require the recruitment migration.");
+        }
+        console.warn("staff_read_failed", name, error?.code || "invalid_response");
+      } catch {
+        console.warn("staff_read_failed", name, "unavailable");
+      }
+      unavailable.push(name);
+      return [];
+    }
 
     const [schools, applications, signings, directory, controls] = await Promise.all([
-      admin.from("schools").select("*").order("name"),
-      admin.from("player_applications").select("id,roblox_username,discord_user_id,school,grade,position,jersey_number,introduction,status,created_at").order("created_at", { ascending: false }),
-      admin.from("team_signings").select("id,school,status,signed_at,player_identities(roblox_username)").order("signed_at", { ascending: false }),
-      getCoachDirectory(admin).catch(() => ({ coaches: [], issues: [directoryUnavailable] })),
-      admin.from("league_controls").select("operation,scope,enabled"),
+      admin.from("schools").select("id,name,city,state,region,division,is_active,discord_role_id").order("name"),
+      optional("applications", admin.from("player_applications")
+        .select("id,roblox_username,discord_user_id,school,grade,position,jersey_number,introduction,status,created_at")
+        .order("created_at", { ascending: false })),
+      optional("signings", admin.from("team_signings")
+        .select("id,school,status,signed_at,player_identities(roblox_username)").order("signed_at", { ascending: false })),
+      getCoachDirectory(admin).catch(() => {
+        unavailable.push("coaches");
+        return { coaches: [], issues: [directoryUnavailable] };
+      }),
+      optional("controls", admin.from("league_controls").select("operation,scope,enabled")),
     ]);
 
-    const candidates = await admin.from("coach_applications").select("applicant,school,head")
-      .eq("status", "pending").eq("head", true);
-    const error =
-      schools.error ||
-      applications.error ||
-      signings.error ||
-      controls.error || (candidates.error?.code !== "PGRST205" && candidates.error);
-    if (candidates.error?.code === "PGRST205") directory.issues.push("Coach applications require the recruitment migration.");
-
-    if (error) {
-      return NextResponse.json({ error: "Staff data unavailable." }, { status: 503 });
+    if (schools.error || !schools.data?.length) {
+      console.warn("staff_read_failed", "schools", schools.error?.code || "empty_directory");
+      return respond({ error: "School directory unavailable. Refresh before making changes." }, 503);
     }
+    if (schools.data.length !== 32) warnings.push("The school directory does not contain all 32 schools.");
+    // Read after observation so newly appointed coaches leave the pending list.
+    const candidates = await optional("candidates", admin.from("coach_applications")
+      .select("applicant,school,head").eq("status", "pending").eq("head", true));
 
-    const discordIds = [
-      ...new Set([
-        ...(applications.data ?? []).map((item) => item.discord_user_id),
-        ...(candidates.data ?? []).map(item => item.applicant),
-        ...directory.coaches.map((item) => item.discord_user_id),
-      ].filter(Boolean)),
-    ];
+    const discordIds = [...new Set([
+      ...applications.map(item => item.discord_user_id),
+      ...candidates.map(item => item.applicant),
+      ...directory.coaches.map(item => item.discord_user_id),
+    ].filter(Boolean))];
 
-    const { data: identities, error: identityError } = discordIds.length
-      ? await admin
-          .from("player_identities")
-          .select("discord_user_id, discord_username, roblox_username")
-          .in("discord_user_id", discordIds)
-      : { data: [], error: null };
+    const identities = discordIds.length ? await optional("identities", admin.from("player_identities")
+      .select("discord_user_id,discord_username,roblox_username,linked_at,verified_at").in("discord_user_id", discordIds)) : [];
 
-    if (identityError) {
-      return NextResponse.json({ error: "Identity data unavailable." }, { status: 503 });
-    }
-
-    return NextResponse.json({
-      candidates: candidates.data ?? [],
-      controls: controls.data ?? [],
-      schools: schools.data ?? [],
-      applications: applications.data ?? [],
-      signings: (signings.data ?? []).map(({ player_identities, ...signing }) => ({
+    return respond({
+      schools: schools.data, applications, candidates, controls, unavailable, warnings,
+      identities: identities.map(({ linked_at, verified_at, ...identity }) => ({
+        ...identity, discordCreated: discordCreated(identity.discord_user_id),
+        linked: linked_at?.slice(0, 10) ?? null, verified: verified_at?.slice(0, 10) ?? null,
+      })),
+      signings: signings.map(({ player_identities, ...signing }) => ({
         ...signing, username: [player_identities].flat()[0]?.roblox_username ?? null,
       })),
       coaches: directory.coaches,
       coachIssues: directory.issues,
       isLeadership: auth.access.isLeadership,
-      identities: identities ?? [],
-    }, { headers: { "Cache-Control": "private, no-store" } });
+    });
   } catch {
-    return NextResponse.json({ error: "Staff service unavailable." }, { status: 503 });
+    return respond({ error: "Staff service unavailable." }, 503);
   }
 }
 
@@ -117,13 +137,17 @@ export async function POST(request: NextRequest) {
   }
   if (action === "syncschools") {
     try { return NextResponse.json({ message: await syncSchools(admin, access) }); }
-    catch { return NextResponse.json({ error: "Check bot permissions, role names and guild settings." }, { status: 409 }); }
+    catch (error) {
+      if (error instanceof SchoolSyncError) return respond({ error: error.message }, error.status);
+      return respond({ error: "Could not confirm the school mapping update. Refresh the directory before retrying." }, 503);
+    }
   }
   if (action === "control" && ["registration","recruitment","release"].includes(String(body.operation)) && typeof body.enabled === "boolean") {
     const { error } = await admin.rpc("set_league_control", {
       p_access: rpcAccess(access), p_actor: discordId, p_operation: body.operation, p_scope: body.scope ?? "league", p_enabled: body.enabled,
     });
-    return error ? NextResponse.json({ error: "Unable to change registration." }, { status: 403 })
+    if (error?.code === "PGRST202") return respond({ error: "League controls require the Discord authorization migration." }, 503);
+    return error ? NextResponse.json({ error: "Unable to change league controls." }, { status: 403 })
       : NextResponse.json({ success: true });
   }
 

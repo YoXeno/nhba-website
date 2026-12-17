@@ -18,9 +18,13 @@ const coach = {
 };
 const control = { action: "control", operation: "registration", enabled: true };
 
-function fixture() {
+function fixture({ errors = {}, useRealSync = false, saveError = null, readBack = true } = {}) {
+  const schools = Array.from({ length: 32 }, (_, i) => ({
+    id: String(i), name: "School " + i, is_active: true, discord_role_id: null,
+  }));
   const { privateKey, publicKey } = crypto.generateKeyPairSync("ed25519");
   const env = {
+    DISCORD_BOT_TOKEN: "fixture",
     DISCORD_APPLICATION_ID: "1000000000000003",
     DISCORD_GUILD_ID: "1565815822738526390",
     DISCORD_PUBLIC_KEY: publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("hex"),
@@ -36,14 +40,24 @@ function fixture() {
   const admin = {
     from(table) {
       calls.push(table);
-      const query = { data: [], error: null };
+      const rows = {
+        schools, player_applications: [{discord_user_id:actor}],
+        player_identities: [{discord_user_id:actor,linked_at:"2026-12-09T06:00:00Z",verified_at:"2026-12-13T06:00:00Z"}],
+      };
+      const query = { data: rows[table] ?? [], error: errors[table] ?? null };
       for (const method of ["select", "eq", "in", "order", "limit", "insert", "update", "maybeSingle"]) {
         query[method] = () => query;
       }
       return query;
     },
-    async rpc(name) {
+    async rpc(name,args) {
       calls.push(name);
+      if (name === "save_school_roles") {
+        assert.equal(args.p_actor,actor);
+        assert.equal(Object.keys(args.p_roles).length,32);
+        if (saveError) return { error: saveError };
+        if (readBack) for (const row of schools) row.discord_role_id = args.p_roles[row.id];
+      }
       return { data: {}, error: null };
     },
   };
@@ -63,8 +77,26 @@ function fixture() {
       async coachAction() { calls.push("coachAction"); return "OK"; },
     },
   };
+  if (useRealSync) delete mocks["@/lib/roster/roles"];
+  const botId = "1000000000000008";
+  const botRole = "1000000000000009";
+  async function fetch(url,opts) {
+    if (!useRealSync) return new Response(null,{status:204});
+    assert.equal(opts.method,"GET");
+    if (url.endsWith("/channels")) return Response.json([]);
+    if (url.endsWith("/users/@me")) return Response.json({ id:botId, bot:true });
+    if (url.endsWith("/members/"+botId)) return Response.json({ user:{id:botId}, roles:[botRole] });
+    const role = (id,name,position=1,permissions="0") => ({id,name,permissions,position,managed:false});
+    return Response.json({ id:env.DISCORD_GUILD_ID, owner_id:actor, roles:[
+      role(env.DISCORD_GUILD_ID,"everyone",0), role(botRole,"bot",100,"268435456"),
+      role(coach.roleIds[0],"Head Coach"),
+      ...schools.map((row,i)=>role(String(3000000000000000+i),row.name)),
+    ]});
+  }
   const modules = new Map();
   function load(path) {
+    if (path === "../discord-policy") path = "@/lib/discord-policy";
+    if (path === "../portal-access") path = "@/lib/portal-access";
     if (Object.hasOwn(mocks, path)) return mocks[path];
     if (path === "./box-score") path = "@/lib/results/box-score";
     assert.match(path, /^@\/(app|lib)\//);
@@ -76,7 +108,7 @@ function fixture() {
       const exports = {};
       modules.set(path, exports);
       const run = compileFunction(outputText, ["exports", "require", "process", "fetch"]);
-      run(exports, load, { env }, async () => new Response(null, { status: 204 }));
+      run(exports, load, { env }, fetch);
     }
     return modules.get(path);
   }
@@ -102,7 +134,7 @@ function fixture() {
       "x-signature-timestamp": timestamp, "x-signature-ed25519": signature.toString("hex"),
     } : {});
   }
-  return { request, discord, calls, grant(next) { roles = next; calls.length = 0; } };
+  return { request, discord, calls, schools, grant(next) { roles = next; calls.length = 0; } };
 }
 
 test("staff endpoints reauthorize a signed-in account and reserve registration changes for leadership", async () => {
@@ -195,4 +227,54 @@ test("manual coach appointments and assistant applications are unavailable", asy
   const res = await request("recruitment",{ action:"apply", school, head:false });
   assert.ok([400,409].includes(res.status));
   assert.deepEqual(calls,[]);
+});
+
+test("a missing coaching table or broken signing join cannot erase the staff school directory", async () => {
+  const errors = { coach_applications:{code:"PGRST205"}, team_signings:{code:"PGRST200"} };
+  const f = fixture({errors});
+  f.grant(leader);
+  const response = await f.request("staff/management");
+  assert.equal(response.status,200);
+  const data = await response.json();
+  assert.equal(data.schools.length,32);
+  assert.equal(data.identities[0].discordCreated,"2015-01-03");
+  assert.equal(data.identities[0].linked,"2026-12-09");
+  assert.equal(data.identities[0].verified,"2026-12-13");
+  assert.deepEqual(data.unavailable.sort(),["candidates","signings"]);
+  assert.match(data.warnings[0],/recruitment migration/);
+  errors.schools={code:"42501",message:"private diagnostics"};
+  const failure=await f.request("staff/management");
+  assert.equal(failure.status,503);
+  assert.doesNotMatch(await failure.text(),/private diagnostics/);
+  delete errors.schools;
+  f.schools.length=0;
+  assert.equal((await f.request("staff/management")).status,503);
+});
+
+test("match reports missing RPC, checks all 32 persisted IDs, and refuses stale or partial matches",async()=>{
+  const action={action:"syncschools"};
+  const missing=fixture({useRealSync:true,saveError:{code:"PGRST202",message:"sensitive details"}});
+  missing.grant(leader);
+  const response=await missing.request("staff/management",action);
+  assert.equal(response.status,503);
+  const {error}=await response.json();
+  assert.match(error,/32 roles matched.*migrations/);
+  assert.doesNotMatch(error,/sensitive|bot permissions/);
+  const stale=fixture({useRealSync:true,readBack:false});
+  stale.grant(leader);
+  assert.equal((await stale.request("staff/management",action)).status,503);
+  const f=fixture({useRealSync:true});
+  f.grant(leader);
+  for(let i=0;i<2;i++){
+    const saved=await f.request("staff/management",action);
+    assert.equal(saved.status,200);
+    assert.match((await saved.json()).message,/32.*verified/);
+  }
+  f.grant(leader);
+  f.schools[0].discord_role_id="5555555555555555";
+  assert.equal((await f.request("staff/management",action)).status,409);
+  assert.ok(!f.calls.includes("save_school_roles"));
+  f.schools.pop();
+  assert.equal((await f.request("staff/management",action)).status,409);
+  assert.ok(!f.calls.includes("save_school_roles"));
 });

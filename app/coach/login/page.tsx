@@ -1,11 +1,13 @@
 
 import Link from "next/link";
+import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { getPortalAccess } from "@/lib/portal-access";
 
 export const instant = false;
 
 export default async function CoachLoginPage() {
+  await connection();
   const access = await getPortalAccess();
 
   if (access.isCoach) redirect("/coach");

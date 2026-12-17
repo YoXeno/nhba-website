@@ -83,3 +83,15 @@ for (const portal of ["coach", "staff"]) {
       !html.includes("Head coach requests") && !html.includes("Assigned School");
   });
 }
+
+for (const path of ["/staff/login","/coach/login"]) {
+  await check(path,200,{},async response => {
+    const html = await response.text();
+    return html.includes("Continue with Discord") && !html.includes("NEXT_REDIRECT");
+  });
+}
+await check("/api/registration",200,{},async response =>
+  response.headers.get("cache-control")?.includes("no-store") && typeof (await response.json()).open === "boolean");
+for (const path of ["/register", "/legal", "/legal/terms", "/legal/privacy"]) {
+  await check(path,200,{},async response=>(await response.text()).includes("<h1"));
+}

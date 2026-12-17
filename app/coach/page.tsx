@@ -1,5 +1,6 @@
 
 import Link from "next/link";
+import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { getPortalAccess } from "@/lib/portal-access";
 import CoachRosterPanel from "./roster-panel";
@@ -7,6 +8,7 @@ import CoachRosterPanel from "./roster-panel";
 export const instant = false;
 
 export default async function CoachPage() {
+  await connection();
   const access = await getPortalAccess();
 
   if (!access.signedIn) redirect("/coach/login");

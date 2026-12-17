@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 
 type AccountStatus = {
   signedIn: boolean;
@@ -20,28 +21,37 @@ const emptyStatus: AccountStatus = {
   eligible: false,
 };
 
+const linkingUnavailable = "Account linking is temporarily unavailable. Please try again later.";
 const resultMessages: Record<string, string> = {
-  setup: "Account linking needs its Supabase and site settings before it can start.",
+  setup: linkingUnavailable,
   discord: "Discord sign-in did not finish. Please try again.",
   discord_identity: "We could not confirm the Discord account returned by sign-in.",
   discord_link: "That Discord account is already linked to a different NHBA player.",
   discord_save: "Discord signed in, but NHBA could not save the account link. Please try again.",
-  roblox_setup: "Roblox linking still needs its app settings.",
+  roblox_setup: linkingUnavailable,
   state_error: "The Roblox link expired or could not be confirmed. Please start again.",
   exchange_error: "Roblox could not complete the account link. Please try again.",
-  exchange_invalid_client: "Roblox rejected the app credentials. Confirm the client ID and secret belong to the same Roblox app.",
+  exchange_invalid_client: linkingUnavailable,
   exchange_invalid_grant: "That Roblox approval expired or was already used. Start a fresh Roblox link and approve it promptly.",
-  exchange_invalid_request: "Roblox rejected the token request. Check that the redirect URL in Roblox matches ROBLOX_REDIRECT_URI exactly.",
-  exchange_invalid_scope: "Roblox rejected the requested permissions. Make sure the app has the openid and profile permissions enabled.",
-  exchange_unauthorized_client: "Roblox has not enabled this app for the requested sign-in flow. Check the app’s OAuth settings.",
+  exchange_invalid_request: linkingUnavailable,
+  exchange_invalid_scope: linkingUnavailable,
+  exchange_unauthorized_client: linkingUnavailable,
   profile_error: "We could not read the Roblox profile. Please try again.",
   discord_required: "Reconnect Discord, then link your Roblox account again.",
   link_conflict: "This NHBA account already has a different Roblox account. Contact league staff.",
   link_failed: "We could not save your link. Please try again.",
   already_linked: "That Roblox account is already linked to another NHBA player.",
   role_pending: "Accounts linked. Join the NHBA Discord and retry server verification below.",
-  verified: "Roblox and Discord are linked, and your server role is active.",
+  verified: "Roblox and Discord are linked.",
 };
+
+async function readStatus(): Promise<AccountStatus> {
+  const response = await fetch("/api/account/status", { cache: "no-store" });
+  const result = await response.json();
+  if (!response.ok || typeof result?.signedIn !== "boolean") throw new Error();
+  return { ...emptyStatus, ...result, eligible: result.signedIn && result.verified === true &&
+    result.roleSynced === true && result.eligible === true };
+}
 
 export default function AccountConnectionPanel({
   onEligibleChange,
@@ -50,33 +60,25 @@ export default function AccountConnectionPanel({
 }) {
   const [status, setStatus] = useState<AccountStatus>(emptyStatus);
   const [loading, setLoading] = useState(true);
+  const [unavailable, setUnavailable] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState("");
-
-  async function refreshStatus() {
-    const response = await fetch("/api/account/status", { cache: "no-store" });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error ?? "Account status is unavailable.");
-    setStatus({ ...emptyStatus, ...result });
-  }
 
   useEffect(() => {
     let active = true;
     const params = new URLSearchParams(window.location.search);
     const code = params.get("account_error") ?? params.get("roblox_result");
 
-    fetch("/api/account/status", { cache: "no-store" })
-      .then(async (response) => {
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error ?? "Account status is unavailable.");
+    readStatus()
+      .then((result) => {
         if (!active) return;
-        setStatus({ ...emptyStatus, ...result });
+        setStatus(result);
         if (code && Object.hasOwn(resultMessages, code) && (code !== "verified" || result.eligible)) {
           setMessage(resultMessages[code]);
         }
       })
-      .catch((error: unknown) => {
-        if (active) setMessage(error instanceof Error ? error.message : "Account status is unavailable.");
+      .catch(() => {
+        if (active) setUnavailable(true);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -96,12 +98,18 @@ export default function AccountConnectionPanel({
     setMessage("");
     try {
       const response = await fetch("/api/discord/verify", { method: "POST" });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error ?? "Discord verification could not be completed.");
-      await refreshStatus();
-      setMessage("Server role confirmed. You can now apply.");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Discord verification could not be completed.");
+      const result = await response.json().catch(() => null);
+      if (!response.ok || result?.ok !== true) {
+        setStatus(previous => ({ ...previous, eligible: false, roleSynced: false }));
+        setMessage(result?.error ?? "Discord verification could not be completed.");
+        return;
+      }
+      const current = await readStatus();
+      setStatus(current);
+      setMessage(current.eligible ? "Server role confirmed." : "Verification is still pending. Please try again.");
+    } catch {
+      setStatus(previous => ({ ...previous, eligible: false, roleSynced: false }));
+      setMessage("We couldn’t confirm verification. Please try again.");
     } finally {
       setSyncing(false);
     }
@@ -113,13 +121,22 @@ export default function AccountConnectionPanel({
         <p className="text-xs font-bold uppercase tracking-widest text-red-500">Account Verification</p>
         <h2 className="mt-2 text-xl font-black">Connect Discord and Roblox</h2>
         <p className="mt-2 text-sm leading-6 text-gray-400">
-          NHBA checks account ownership directly. Your Roblox username is filled from Roblox and cannot be claimed by typing it in. NHBA stores the linked account IDs so the bot can verify you in the server.
+          NHBA saves your account IDs and usernames when you connect, even if
+          you don’t apply. The bot uses your Discord ID to verify your server role.
+        </p>
+        <p className="mt-2 text-sm leading-6 text-gray-400">
+          Discord requires a minimum age of 13, which may be higher where you live. Roblox requires a 13+ account for linking.
+          Check the <Link href="/legal/terms#eligibility" className="underline">age and parent or guardian requirements</Link> before connecting.
+          Use only your own accounts. Never share passwords or sign-in codes.
         </p>
       </div>
 
       {process.env.NEXT_PUBLIC_DISCORD_INVITE && /^https:\/\/discord\.gg\/[A-Za-z0-9-]+$/.test(process.env.NEXT_PUBLIC_DISCORD_INVITE) && (
         <a className="mb-5 inline-block font-bold underline" target="_blank" rel="noopener noreferrer" href={process.env.NEXT_PUBLIC_DISCORD_INVITE}>Join the NHBA Discord ↗</a>
       )}
+      {unavailable ? (
+        <p role="alert">We couldn’t check your linked accounts. <button type="button" className="underline" onClick={() => window.location.reload()}>Try again</button></p>
+      ) : (
       <div className="grid gap-3 wrap-anywhere sm:grid-cols-3">
         <div className="rounded-xl border border-white/10 bg-[#080d18] p-4">
           <p className="text-xs uppercase tracking-wide text-gray-500">Discord</p>
@@ -131,11 +148,12 @@ export default function AccountConnectionPanel({
         </div>
         <div className="rounded-xl border border-white/10 bg-[#080d18] p-4">
           <p className="text-xs uppercase tracking-wide text-gray-500">NHBA server</p>
-          <p className="mt-2 font-semibold">{loading ? "Checking…" : status.eligible ? "Verified for registration" : "Verification needed"}</p>
+          <p className="mt-2 font-semibold">{loading ? "Checking…" : status.eligible ? "Verification recorded" : "Verification needed"}</p>
         </div>
       </div>
+      )}
 
-      {!loading && !status.signedIn ? (
+      {!loading && !unavailable && !status.signedIn ? (
         <a href="/api/auth/discord" className="mt-5 inline-flex rounded-lg bg-[#5865F2] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#4752c4]">
           Connect Discord
         </a>
@@ -154,7 +172,7 @@ export default function AccountConnectionPanel({
       ) : null}
 
       {message ? <p role="status" className="mt-4 text-sm leading-6 text-gray-300">{message}</p> : null}
-      {status.eligible ? <p className="mt-4 text-sm font-semibold text-green-300">Your verified Roblox account is connected to Discord and has the NHBA server role.</p> : null}
+      {status.eligible ? <p className="mt-4 text-sm font-semibold text-green-300">Your accounts are linked. NHBA checks your current Discord role when you apply.</p> : null}
     </section>
   );
 }

@@ -29,15 +29,15 @@ export const directoryUnavailable = "Cannot verify current head coaches. Check s
 
 export async function getCoachDirectory(admin: Admin, requester?: { id: string; roles: string[] }) {
   const observed = new Date().toISOString();
-  const [schools, settings, heads] = await Promise.all([
+  const [schools, settings] = await Promise.all([
     admin.from("schools").select("name,is_active,discord_role_id"),
     admin.from("nhba_discord_settings").select("guild_id,head_coach_role_id").eq("id", true).single(),
-    listDiscordHeads(),
   ]);
   if (schools.error || schools.data?.length !== 32 || settings.error ||
       settings.data?.guild_id !== guildId || settings.data.head_coach_role_id !== roles.coaching.head) {
     throw new Error(directoryUnavailable);
   }
+  const heads = await listDiscordHeads();
   const directory = resolveHeads(schools.data, heads);
   if (requester) {
     const listed = heads.find(head => head.id === requester.id);

@@ -1,6 +1,6 @@
 
 import "server-only";
-import { guildId as nhbaGuild, reservedIds, roles, type Head } from "./discord-policy";
+import { guildId as nhbaGuild, roles, type Head } from "./discord-policy";
 
 const DISCORD_API = "https://discord.com/api/v10";
 
@@ -174,7 +174,8 @@ export async function grantVerifiedPlayerRole(
 ): Promise<RoleSyncResult> {
   const roleId = process.env.DISCORD_VERIFIED_ROLE_ID;
 
-  if (!roleId || (reservedIds.has(roleId) && roleId !== roles.eligible)) {
+  // Require the guild's configured Eligible ID. A bad environment value must never grant a school or staff role.
+  if (roleId !== roles.eligible) {
     return { ok: false, reason: "not_configured" };
   }
 

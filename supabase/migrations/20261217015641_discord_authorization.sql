@@ -124,6 +124,15 @@ begin
   if not public.discord_leadership(p_actor,p_access) then raise insufficient_privilege; end if;
   if p_guild is distinct from '1565815822738526390' or p_head is distinct from '1581106157987303557'
     then raise invalid_parameter_value; end if;
+  -- Lock the directory while validating a complete one-to-one match. Preserve existing IDs.
+  if jsonb_typeof(p_roles) is distinct from 'object' then raise invalid_parameter_value; end if;
+  perform 1 from public.schools where is_active order by id for update;
+  if (select count(*) from public.schools where is_active)<>32
+    or (select count(*) from jsonb_each(p_roles))<>32
+    or (select count(distinct r.value) from jsonb_each_text(p_roles) r
+      join public.schools s on s.id::text=r.key and s.is_active
+      where jsonb_typeof(p_roles->r.key)='string' and r.value ~ '^[0-9]{15,22}$')<>32
+    then raise invalid_parameter_value; end if;
   update public.nhba_discord_settings set guild_id=p_guild,head_coach_role_id=p_head,updated_at=now()
     where id and (guild_id is null or guild_id=p_guild) and (head_coach_role_id is null or head_coach_role_id=p_head);
   if not found then raise exception 'settings_conflict'; end if;

@@ -1,3 +1,4 @@
+import { roles } from "@/lib/discord-policy";
 import { getPortalAccess, rpcAccess } from "@/lib/portal-access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireHead, rosterMessage, syncSigning, uuid } from "@/lib/roster/service";
@@ -16,18 +17,24 @@ export async function GET() {
       .eq("discord_user_id",access.discordId).single();
     if (!identity) throw new Error();
     const player = identity.auth_user_id;
-    const [applications, offers, signing, coaching] = await Promise.all([
+    const [applications, offers, signing, coaching, registration] = await Promise.all([
       admin.from("player_applications").select("school,status").eq("auth_user_id",player),
       admin.from("signing_offers").select("id,school,expires_at").eq("player",player)
         .eq("status","pending").gt("expires_at",new Date().toISOString()).order("expires_at"),
       admin.from("team_signings").select("school,school_role_jobs(completed_at)").eq("player_auth_user_id",player).eq("status","active").maybeSingle(),
-      admin.from("coach_applications").select("school,status,head").eq("applicant",access.discordId),
+      admin.from("coach_applications").select("school,status,head").eq("applicant",access.discordId).eq("head",true),
+      admin.from("league_controls").select("enabled").eq("operation","registration").eq("scope","league").single(),
     ]);
-    if (applications.error || offers.error || signing.error || coaching.error) throw new Error();
+    if (applications.error) throw new Error();
     const job = signing.data && [signing.data.school_role_jobs].flat()[0];
-    return respond({ username: identity.roblox_username, ready: Boolean(identity.verified_at && identity.discord_role_synced_at),
+    const registrationOpen = registration.error ? null : registration.data?.enabled ?? null;
+    const ready = Boolean(identity.verified_at && identity.discord_role_synced_at &&
+      process.env.DISCORD_VERIFIED_ROLE_ID === roles.eligible && access.roleIds.includes(roles.eligible));
+    return respond({ username: identity.roblox_username, ready, registrationOpen,
+      offersAvailable: !signing.error && !offers.error, coachingAvailable: !coaching.error,
       school: signing.data?.school ?? null, pending: Boolean(job && !job.completed_at),
-      applications: applications.data, offers: offers.data, coaching: coaching.data,
+      applications: applications.data, offers: offers.error || signing.error ? [] : offers.data,
+      coaching: coaching.data ?? [],
       isCoach: access.isCoach, isStaff: access.isStaff });
   } catch { return respond({ error: "Account unavailable. Try again." },503); }
 }
@@ -43,7 +50,7 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => null);
     const { action, school, head, id } = body ?? {};
     if (["apply", "accept", "retry"].includes(action) &&
-        !access.roleIds.includes(process.env.DISCORD_VERIFIED_ROLE_ID ?? "")) {
+        (process.env.DISCORD_VERIFIED_ROLE_ID !== roles.eligible || !access.roleIds.includes(roles.eligible))) {
       return respond({ error: "Confirm your NHBA server role before continuing." },409);
     }
     if (action === "apply" && head === true && typeof school === "string" && school.length <= 120) {

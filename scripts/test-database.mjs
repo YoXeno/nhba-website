@@ -1,7 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync, readdirSync } from "node:fs";
 
-export async function database() {
+export async function database(include = () => true) {
   const db = new PGlite();
   await db.exec(`
     create role anon;
@@ -11,7 +11,7 @@ export async function database() {
     create table auth.users(id uuid primary key);
     create function auth.uid() returns uuid language sql as 'select null::uuid';
   `);
-  for (const file of readdirSync("supabase/migrations").filter(f => f.endsWith(".sql")).sort()) {
+  for (const file of readdirSync("supabase/migrations").filter(f => f.endsWith(".sql") && include(f)).sort()) {
     await db.exec(readFileSync("supabase/migrations/" + file, "utf8"));
   }
   return db;
@@ -49,11 +49,11 @@ export async function observe(db, assignments) {
 }
 
 export async function mapHeads(db, assignments) {
-  const mappings = {};
-  for (const [n,school] of assignments) {
-    const { rows: [row] } = await db.query("select id from schools where name=$1", [school]);
-    mappings[row.id] = head(n).schoolRoleId;
-  }
+  const { rows } = await db.query("select id,name from schools where is_active order by name");
+  const mappings = Object.fromEntries(rows.map(({id,name},i) => {
+    const assignment = assignments.find(([,school]) => school === name);
+    return [id, assignment ? head(assignment[0]).schoolRoleId : String(3000000000000000+i)];
+  }));
   await db.query("select save_school_roles($1,$2,$3,'1565815822738526390','1581106157987303557')",
     [leader,leader.actor,mappings]);
   await observe(db, assignments);

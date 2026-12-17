@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase/server";
+import { getLinkedDiscord } from "@/lib/linked-discord";
 
 const stateCookieName = "nhba_roblox_oauth_state";
 const verifierCookieName = "nhba_roblox_pkce_verifier";
@@ -39,6 +40,10 @@ export async function GET(request: Request) {
   const { data: { user }, error } = await supabase.auth.getUser();
   if (error || !user) {
     return NextResponse.redirect(new URL("/api/auth/discord", origin));
+  }
+  const { data: identity } = await getLinkedDiscord(supabase, user);
+  if (!identity) {
+    return NextResponse.redirect(new URL("/register?roblox_result=discord_required", origin));
   }
 
   const state = randomBytes(32).toString("base64url");
