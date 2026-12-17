@@ -1,8 +1,8 @@
 
-import { getDiscordMemberRoles } from "@/lib/discord";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
+import { getLinkedDiscord, hasVerifiedPlayerRole } from "@/lib/linked-discord";
 
 const allowedGrades = new Set(["9th", "10th", "11th", "12th"]);
 
@@ -151,13 +151,7 @@ export async function POST(request: Request) {
     }
 
     // Verify the player's linked Discord and Roblox accounts.
-    const { data: identity, error: identityError } = await admin
-      .from("player_identities")
-      .select(
-        "discord_user_id,roblox_user_id,roblox_username,verified_at,discord_role_synced_at",
-      )
-      .eq("auth_user_id", user.id)
-      .maybeSingle();
+    const { data: identity, error: identityError } = await getLinkedDiscord(supabase, user);
 
     if (
       identityError ||
@@ -176,8 +170,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const membership = await getDiscordMemberRoles(identity.discord_user_id);
-    if (!membership.ok || !membership.roles.includes(process.env.DISCORD_VERIFIED_ROLE_ID ?? "")) {
+    if (!await hasVerifiedPlayerRole(identity.discord_user_id)) {
       return NextResponse.json({ error: "Join the NHBA Discord and retry server verification." }, { status: 409 });
     }
 

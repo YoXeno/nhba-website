@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { application, database, fixture } from "./test-database.mjs";
+import { application, database, fixture, leader } from "./test-database.mjs";
 
 test("registration defaults closed, authenticates identities, and accepts exact directory names", async t => {
   const db = await database();
@@ -11,7 +11,12 @@ test("registration defaults closed, authenticates identities, and accepts exact 
   const apply = application(2, rows[0].name);
   await assert.rejects(db.exec(apply), /registration_closed/);
   await assert.rejects(db.exec("select set_league_control('1000000000000002','registration','league',true)"), { code: "42501" });
-  await db.exec("select set_league_control('1000000000000001','registration','league',true)");
+  await assert.rejects(db.query("select set_league_control($1,'1000000000000002','registration','league',true)", [leader]), { code: "42501" });
+  for (const roles of [[],["1565815822797242555"],["1581106144179523594"],["1581106157987303557"]]) {
+    await assert.rejects(db.query("select set_league_control($1,$2,'registration','league',true)",
+      [{actor:"1000000000000002",roles},"1000000000000002"]),{code:"42501"});
+  }
+  await db.query("select set_league_control($1,$2,'registration','league',true)",[leader,leader.actor]);
   await assert.rejects(db.exec(application(2, "Inactive")), /inactive_school/);
   for (const [index, school] of rows.entries()) await db.exec(application(index + 2, school.name));
   assert.equal((await db.query("select count(*)::int n from player_applications where full_name is null")).rows[0].n, 32);

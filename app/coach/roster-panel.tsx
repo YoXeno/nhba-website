@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { getCoachRoster } from "@/lib/roster/service";
 
 type Roster = Awaited<ReturnType<typeof getCoachRoster>>;
@@ -11,7 +12,8 @@ const endpoint = "/api/coach/roster";
 const panel = "min-w-0 rounded-2xl border border-white/10 bg-[#101827] p-5 sm:p-7";
 const button = "min-h-11 cursor-pointer rounded-lg border border-white/20 bg-white/5 px-4 py-2 text-sm font-bold hover:border-white/50 disabled:cursor-wait disabled:opacity-50";
 
-export default function CoachRosterPanel() {
+export default function CoachRosterPanel({ school }: { school: string }) {
+  const router = useRouter();
   const [directory, setDirectory] = useState<Directory>({ state: "loading" });
   const [revision, setRevision] = useState(0);
   const [confirmation, setConfirmation] = useState<Action | null>(null);
@@ -29,10 +31,17 @@ export default function CoachRosterPanel() {
         if (!active) return;
         if (response.status === 401 || response.status === 403) {
           setDirectory({ state: "denied" });
+          router.refresh();
           return;
         }
         if (!response.ok) throw new Error();
-        const roster: Roster = await response.json();
+        const roster: Roster & { school: string } = await response.json();
+        if (!active) return;
+        if (roster.school !== school) {
+          setDirectory({ state: "denied" });
+          router.refresh();
+          return;
+        }
         if (!Array.isArray(roster.players) || !Array.isArray(roster.applications) || !Array.isArray(roster.issues)) {
           throw new Error();
         }
@@ -49,7 +58,18 @@ export default function CoachRosterPanel() {
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [revision]);
+  }, [revision, school, router]);
+
+  useEffect(() => {
+    function recheckAccess() {
+      dialog.current?.close();
+      setConfirmation(null);
+      setNotice(null);
+      refresh();
+    }
+    window.addEventListener("focus", recheckAccess);
+    return () => window.removeEventListener("focus", recheckAccess);
+  }, []);
 
   function refresh() {
     setDirectory({ state: "loading" });
@@ -64,7 +84,7 @@ export default function CoachRosterPanel() {
       const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, id }),
+        body: JSON.stringify({ action, id, school }),
         signal: AbortSignal.timeout(30000),
       });
       const { message, error } = await response.json();

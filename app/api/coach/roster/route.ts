@@ -8,19 +8,19 @@ function respond(body: unknown, status = 200) {
 async function authorize() {
   const access = await getPortalAccess();
   if (!access.signedIn) return respond({ error: "Sign in to the coach portal." }, 401);
-  if (!access.isCoach || !access.school || !access.discordId) {
+  if (!access.isCoach || !access.isHeadCoach || !access.school || !access.discordId) {
     return respond({ error: "An active coaching assignment is required." }, 403);
   }
-  return { actor: access.discordId, school: access.school };
+  return access;
 }
 
 export async function GET() {
   try {
     const coach = await authorize();
     if (coach instanceof Response) return coach;
-    const { players, applications, headCoach, issues, canManage } = await getCoachRoster(coach.actor, coach.school);
+    const { players, applications, headCoach, issues, canManage } = await getCoachRoster(coach);
     return respond({
-      headCoach, canManage,
+      school: coach.school, headCoach, canManage,
       issues,
       players: players.map(({ id, name, releaseGranted, syncPending }) => ({
         id, name, releaseGranted, syncPending,
@@ -54,13 +54,13 @@ export async function POST(request: Request) {
     const body: unknown = await request.json().catch(() => null);
     if (
       url.search || !body || typeof body !== "object" || Array.isArray(body) ||
-      Object.keys(body).length !== 2 || !("action" in body) || !("id" in body) ||
+      Object.keys(body).length !== 3 || !("school" in body) || body.school !== coach.school || !("action" in body) || !("id" in body) ||
       (body.action !== "revoke" && body.action !== "release" && body.action !== "retry" && body.action !== "offer") ||
       typeof body.id !== "string" || !uuid.test(body.id)
     ) {
       return respond({ error: "Invalid roster action." }, 400);
     }
-    const message = await coachAction(coach.actor, coach.school, body.action, body.id);
+    const message = await coachAction(coach, body.action, body.id);
     return respond({ message });
   } catch (error) {
     if (error instanceof RosterError) return respond({ error: error.message }, 409);

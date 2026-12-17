@@ -1,5 +1,5 @@
 import "server-only";
-import { createServerClient } from "@/lib/supabase/server";
+import { getPortalAccess, type PortalAccess } from "@/lib/portal-access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { InvalidResult } from "./box-score";
 
@@ -25,7 +25,7 @@ export function databaseError(error: { code: string }) {
 }
 
 type Handler = (admin: ReturnType<typeof createAdminClient>, actor: string,
-  body: Record<string, unknown>) => Promise<Response>;
+  body: Record<string, unknown>, access: PortalAccess) => Promise<Response>;
 
 export async function authorizedPost(request: Request, run: Handler) {
   const origin = request.headers.get("origin");
@@ -37,9 +37,9 @@ export async function authorizedPost(request: Request, run: Handler) {
   const limit = 320 * 1024;
   if (Number(request.headers.get("content-length")) > limit) return failure(413, "Request too large.");
   try {
-    const client = await createServerClient();
-    const { data: { user }, error } = await client.auth.getUser();
-    if (error || !user) return failure(401, "Sign in required.");
+    const access = await getPortalAccess();
+    if (!access.signedIn) return failure(401, "Sign in required.");
+    if (!access.authId || (!access.isStaff && !access.isHeadCoach)) return failure(403, "Access denied.");
     const reader = request.body?.getReader();
     if (!reader) return failure(400, "Missing JSON.");
     const chunks: Uint8Array[] = [];
@@ -56,7 +56,7 @@ export async function authorizedPost(request: Request, run: Handler) {
     }
     const body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
     if (!body || typeof body !== "object" || Array.isArray(body)) return failure(400, "Invalid JSON.");
-    return await run(createAdminClient(), user.id, body);
+    return await run(createAdminClient(), access.authId, body, access);
   } catch (e) {
     if (e instanceof SyntaxError) return failure(400, "Invalid JSON.");
     if (e instanceof InvalidResult) return failure(422, e.message);

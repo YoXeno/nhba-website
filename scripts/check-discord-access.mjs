@@ -1,0 +1,192 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { compileFunction } from "node:vm";
+import ts from "typescript";
+
+const actor = "1000000000000001";
+const guild = "1565815822738526390";
+const founder = "1581106143118233671";
+const overseer = "1565815822797242553";
+const head = "1581106157987303557";
+const director = "1565815822797242555";
+const a = "2000000000000001";
+const b = "2000000000000002";
+const member = (roles, id = actor) => ({ user: { id }, roles });
+
+// Load real session, Discord REST, policy and directory code. Replace only the I/O.
+function fixture() {
+  const env = { DISCORD_GUILD_ID: guild, DISCORD_BOT_TOKEN: "fixture" };
+  const state = {
+    env, member: member([]), status: 200, scanStatus: 200, scans: [], snapshots: [],
+    user: { id: "account", identities: [{ provider: "discord", id: actor }] },
+    linked: true, scan: null, calls: 0, writeError: false,
+    settings: { guild_id: guild, head_coach_role_id: head },
+    schools: Array.from({ length: 32 }, (_, i) => ({
+      name: "School " + (i+1), is_active: true, discord_role_id: [a,b][i] ?? null,
+    })),
+  };
+  async function fetch(url, options) {
+    assert.equal(options.cache, "no-store");
+    assert.equal(options.redirect, "error");
+    assert.equal(options.method ?? "GET", "GET");
+    assert.ok(url.startsWith("https://discord.com/api/v10/guilds/" + guild + "/members"));
+    if (url.endsWith("/members/" + actor)) {
+      state.calls++;
+      return Response.json(state.member, { status: state.status });
+    }
+    const query = new URL(url).searchParams;
+    assert.equal(query.get("limit"), "1000");
+    const cursor = query.get("after");
+    state.scans.push(cursor);
+    return Response.json(state.scan ? state.scan(cursor) : [state.member], { status: state.scanStatus });
+  }
+  const admin = {
+    from(table) {
+      const data = {
+        schools: state.schools, nhba_discord_settings: state.settings,
+        player_identities: state.linked ? { auth_user_id: "account", discord_user_id: actor } : null,
+      };
+      assert.ok(Object.hasOwn(data, table), "unexpected authorization table " + table);
+      const query = { data: data[table] };
+      for (const key of ["select","eq","maybeSingle","single"]) query[key] = () => query;
+      return query;
+    },
+    async rpc(name, args) {
+      assert.equal(name, "observe_head_coaches");
+      if (state.writeError) return { error: {} };
+      state.snapshots.push(args.p_coaches);
+      return { error: null };
+    },
+  };
+  const modules = {
+    "server-only": {},
+    "@/lib/supabase/server": { createServerClient: () => ({
+      auth: { getUser: async () => ({ data: { user: state.user } }) },
+    }) },
+    "@/lib/supabase/admin": { createAdminClient: () => admin },
+  };
+  function load(path) {
+    if (path === "./discord-policy") path = "@/lib/discord-policy";
+    if (Object.hasOwn(modules,path)) return modules[path];
+    assert.match(path,/^@\/lib\/(portal-access|discord|discord-policy)$/);
+    const source = readFileSync(path.slice(2) + ".ts", "utf8");
+    const { outputText } = ts.transpileModule(source, {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+    });
+    const exports = {};
+    compileFunction(outputText,["exports","require","process","fetch"])(exports,load,{ env },fetch);
+    return modules[path] = exports;
+  }
+  state.portal = load("@/lib/portal-access").getPortalAccess;
+  state.command = () => load("@/lib/portal-access").getDiscordAccess(actor);
+  state.grant = (...roles) => { state.member = member(roles); };
+  return state;
+}
+
+test("a single authenticated session loses staff authority immediately on role removal", async () => {
+  const f = fixture();
+  for (const id of [founder,overseer]) {
+    f.grant(id);
+    const access = await f.portal();
+    assert.ok(access.isStaff && access.isLeadership && !access.isCoach);
+    assert.equal((await f.command()).isLeadership,true);
+    f.grant();
+    assert.equal((await f.portal()).isStaff,false);
+    assert.equal((await f.command()).isLeadership,false);
+  }
+  assert.equal(f.calls,8);
+  assert.deepEqual(f.scans,[]);
+});
+
+test("Athletic Director is coaching only, no assistants or implicit staff grants", async () => {
+  const f = fixture();
+  for (const role of [director, "1581106144179523594", "1581106149711941782", "1581106150848466984",
+    "1581106151674744854", "1579630264697495678", "1581106132309643274"]) {
+    f.grant(role,a);
+    const access = await f.portal();
+    assert.equal(access.isAthleticDirector,role===director);
+    assert.equal(access.isStaff || access.isLeadership || access.isCoach || access.isHeadCoach,false);
+  }
+  f.grant(director,head,a);
+  assert.equal((await f.portal()).school,"School 1");
+  assert.equal((await f.portal()).isStaff,false);
+});
+
+test("head access follows live assignment, role removal, reassignment, active school and conflicts", async () => {
+  const f = fixture();
+  f.grant(head,a);
+  assert.equal((await f.portal()).school,"School 1");
+  f.grant(head,b);
+  assert.equal((await f.portal()).school,"School 2");
+  assert.equal((await f.command()).school,"School 2");
+  f.grant(head);
+  assert.match((await f.portal()).coachIssue,/No mapped/);
+  f.grant(b);
+  assert.equal((await f.portal()).isCoach,false);
+  f.grant(head,a,b);
+  assert.match((await f.portal()).coachIssue,/Multiple school/);
+  f.grant(head,a);
+  f.schools[0].is_active=false;
+  assert.equal((await f.portal()).isCoach,false);
+  f.schools[0].is_active=true;
+  f.scan=()=>[member([head,b])];
+  assert.equal((await f.portal()).isCoach,false);
+  f.scan=()=>[f.member,member([head,a,b],"1000000000000002")];
+  assert.match((await f.portal()).coachIssue,/Multiple head/);
+  assert.deepEqual(f.snapshots.at(-1),[]);
+});
+
+test("a second, unlinked head on a later page blocks access and incomplete pages never update history", async () => {
+  const f = fixture();
+  f.grant(head,a);
+  const page = [f.member,...Array.from({length:999},(_,i) => member([],String(1000000000000002+i)))];
+  f.scan=cursor=>cursor==="0"?page:[member([head,a],"1000000000001500")];
+  assert.match((await f.portal()).coachIssue,/Multiple head/);
+  assert.deepEqual(f.scans,["0",page.at(-1).user.id]);
+  f.scan=()=>[];
+  assert.equal((await f.portal()).isCoach,false);
+  f.scan=()=>page;
+  assert.equal((await f.portal()).isCoach,false);
+  assert.deepEqual(f.snapshots,[[]]);
+  f.scan=null;
+  f.scanStatus=403;
+  assert.equal((await f.command()).isCoach,false);
+  assert.deepEqual(f.snapshots,[[]]);
+  f.scanStatus=200;
+  f.writeError=true;
+  assert.equal((await f.portal()).isCoach,false);
+});
+
+test("fail closed on guild mismatch, bad mappings, missing identity, malformed responses and Discord outages", async () => {
+  const f = fixture();
+  f.grant(head,a);
+  f.schools[1].discord_role_id=a;
+  assert.equal((await f.portal()).isCoach,false);
+  f.schools[1].discord_role_id=director;
+  assert.equal((await f.portal()).isCoach,false);
+  f.schools[1].discord_role_id=b;
+  f.settings.guild_id=actor;
+  assert.equal((await f.portal()).isCoach,false);
+  assert.deepEqual(f.snapshots,[]);
+  f.grant(founder);
+  for (const code of [403,404,429,503]) {
+    f.status=code;
+    assert.equal((await f.portal()).isStaff,false);
+  }
+  f.status=200;
+  for (const invalid of [member([founder],a),member([founder,founder]),member([founder,123]),
+    { ...member([founder]),pending:true },{roles:[founder],user:{id:actor,bot:true}},
+    {roles:[founder],user:{id:actor,system:true}}]) {
+    f.member=invalid;
+    assert.equal((await f.portal()).isStaff,false);
+  }
+  f.grant(founder);
+  f.env.DISCORD_GUILD_ID=actor;
+  assert.equal((await f.portal()).isStaff,false);
+  f.env.DISCORD_GUILD_ID=guild;
+  f.user.identities[0].id=b;
+  assert.equal((await f.portal()).isStaff,false);
+  f.linked=false;
+  assert.equal((await f.command()).isStaff,false);
+});

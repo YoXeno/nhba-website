@@ -15,11 +15,11 @@ export default async function StaffPage() {
     redirect("/staff/login");
   }
 
-  if (!access.isStaff) {
+  if (!access.isStaff || !access.discordId) {
     return (
       <main>
         <h1>Access Denied</h1>
-        <p>You do not have permission to access the NHBA Staff Portal.</p>
+        <p>Your current Discord staff role could not be confirmed. Check your roles and try again.</p>
       </main>
     );
   }

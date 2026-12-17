@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
+import { getLinkedDiscord } from "@/lib/linked-discord";
 import { grantVerifiedPlayerRole } from "@/lib/discord";
 
 const stateCookieName = "nhba_roblox_oauth_state";
@@ -76,6 +77,8 @@ export async function GET(request: Request) {
   if (authError || !user || expectedState !== `${user.id}.${returnedState}`) {
     return redirectToRegister(origin, "discord_required");
   }
+  const { data: identity } = await getLinkedDiscord(supabase, user);
+  if (!identity) return redirectToRegister(origin, "discord_required");
 
   let tokenResponse: Response;
   try {
@@ -150,16 +153,6 @@ export async function GET(request: Request) {
   }
 
   const admin = createAdminClient();
-  const { data: identity, error: identityError } = await admin
-    .from("player_identities")
-    .select("discord_user_id,roblox_user_id,linked_at")
-    .eq("auth_user_id", user.id)
-    .maybeSingle();
-
-  if (identityError || !identity?.discord_user_id) {
-    return redirectToRegister(origin, "discord_required");
-  }
-
   if (identity.roblox_user_id && identity.roblox_user_id !== robloxUserId) {
     return redirectToRegister(origin, "link_conflict");
   }
@@ -186,7 +179,8 @@ export async function GET(request: Request) {
     const { error } = await admin
       .from("player_identities")
       .update({ discord_role_synced_at: new Date().toISOString() })
-      .eq("auth_user_id", user.id).eq("roblox_user_id", robloxUserId).select("auth_user_id").single();
+      .eq("auth_user_id", user.id).eq("discord_user_id", identity.discord_user_id)
+      .eq("roblox_user_id", robloxUserId).select("auth_user_id").single();
     if (error) return redirectToRegister(origin, "role_pending");
   }
 

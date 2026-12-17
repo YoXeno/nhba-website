@@ -48,11 +48,11 @@ Roblox currently requires an account age of 13 or older to authorize OAuth apps.
 
 Never put `SUPABASE_SECRET_KEY`, `ROBLOX_CLIENT_SECRET`, or `DISCORD_BOT_TOKEN` in a `NEXT_PUBLIC_` variable or paste them into chat. The Supabase secret key is only used by server routes and the Discord command handler.
 
-## 5. Register the `/sign` command
+## 5. Register `/sign` and `/syncschools`
 
 Copy the new entries from `.env.example` into the existing `.env.local`; keep the Supabase URL and publishable key already there. Set `NEXT_PUBLIC_SITE_URL=http://localhost:3000`, then restart the Next.js server.
 
-From the project folder, run this command. It reads the Discord settings from `.env.local` and creates or updates `/sign` in the configured NHBA server:
+From the project folder, run this command. It reads the Discord settings from `.env.local` and creates or updates `/sign` and `/syncschools` in the configured NHBA server:
 
 ```powershell
 npm run discord:register
@@ -64,20 +64,23 @@ Discord sends slash commands to a public HTTPS address. After the site is deploy
 
 Localhost is not reachable by Discord. For local slash-command testing, use a public HTTPS tunnel and set the endpoint URL to that tunnel's `/api/discord/interactions` address.
 
-## 6. Authorize coaches
+## 6. Verify staff and coaching access
 
-The `/sign` command is denied unless the signing coach has a matching row in `public.school_staff`. Use Discord Developer Mode to copy the coach's Discord user ID, then run a row like this in Supabase SQL Editor, replacing the example values:
+The server checks the NHBA guild and role IDs in `lib/discord-policy.ts` on each protected request. Link Discord by signing in to the website first. A guild nickname, a similar role name or a historical database entry cannot grant access.
 
-```sql
-insert into public.school_staff (discord_user_id, school, staff_role)
-values ('COACH_DISCORD_USER_ID', 'Atascocita High School', 'coach')
-on conflict (discord_user_id, school)
-do update set staff_role = excluded.staff_role;
-```
+- Founders and Overseers can use Staff and change registration, recruitment and release settings. Other staff roles have no approved grants yet.
+- Athletic Director belongs to coaching and grants no staff or Head Coach access. Assistant coaching is disabled.
+- Head Coach requires exactly one mapped, active school and no other Head Coach at that school. Everyone holding the Head Coach role counts for conflicts, including members who have never signed in.
 
-Use the exact school name from the registration list. To authorize a league administrator across schools, add a row with `staff_role = 'league_admin'` and `school = '*'`.
+### Before opening recruitment
 
-In Discord, a coach can then run `/sign`, choose the player, and select the school. The player must first link Roblox and Discord, receive the NHBA Verified role, and submit a pending application for that school on the website. The command approves that application and adds the player to the school's roster. A player can only have one active team signing at a time.
+1. Review the pending migrations through `discord_authorization` and coordinate the app rollout with the new RPC signatures. The migration leaves registration settings unchanged and preserves historical rows.
+2. Enable **Server Members Intent** for the existing NHBA bot in the Discord Developer Portal. Confirm the bot can list guild members. If the scan fails, coach access is denied. Staff can still authenticate through an individual membership lookup.
+3. A linked Founder or Overseer can use the Staff dashboard or `/syncschools` to match the 32 school roles. Check all reported conflicts. This operation saves mappings in Supabase without creating, renaming or deleting Discord roles.
+4. Refresh **Staff → Coaches** to check the current assignments. Correct any missing or conflicting roles in Discord. The server records changes on successful scans. Past assignments remain in history and never grant access on their own.
+5. Check a linked Head Coach in the portal. Changing or removing the required Discord roles takes effect on the next protected request, including in an existing session. Keep registration closed until leadership has verified account linking and explicitly opens it.
+
+With recruitment enabled, `/sign` offers a verified pending applicant a roster spot at the coach's own school. The player has 48 hours to accept. Acceptance rechecks the issuing coach's current roles and school.
 
 ## Environment values
 

@@ -3,7 +3,8 @@ const port = Number(process.argv[2] ?? "3000");
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error("Provide a valid local port.");
 }
-const origin = `http://127.0.0.1:${port}`;
+// Next normalizes loopback IPs to localhost in the Route Handler request URL.
+const origin = `http://localhost:${port}`;
 const emptyPost = { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" };
 
 async function check(path, expected, options = {}, verify = () => true) {
@@ -68,3 +69,29 @@ await check("/api/recruitment",403,emptyPost);
 await check("/api/coach/roster",401);
 await check("/api/coach/roster",403,emptyPost);
 await check("/auth/callback?next=//example.org",307,{},response => new URL(response.headers.get("location")).pathname==="/register");
+
+const sameOrigin = { ...emptyPost, headers: { ...emptyPost.headers, origin } };
+await check("/api/coach/roster",401,sameOrigin);
+await check("/api/results",401,sameOrigin);
+await check("/api/competition",401,sameOrigin);
+await check("/api/staff/management",403,sameOrigin);
+// These pages stream a redirect in the React response after the layout is sent.
+for (const portal of ["coach", "staff"]) {
+  await check("/" + portal, 200, {}, async response => {
+    const html = await response.text();
+    return html.includes("NEXT_REDIRECT;replace;/" + portal + "/login;307;") &&
+      !html.includes("Head coach requests") && !html.includes("Assigned School");
+  });
+}
+
+for (const path of ["/staff/login","/coach/login"]) {
+  await check(path,200,{},async response => {
+    const html = await response.text();
+    return html.includes("Continue with Discord") && !html.includes("NEXT_REDIRECT");
+  });
+}
+await check("/api/registration",200,{},async response =>
+  response.headers.get("cache-control")?.includes("no-store") && typeof (await response.json()).open === "boolean");
+for (const path of ["/register", "/legal", "/legal/terms", "/legal/privacy"]) {
+  await check(path,200,{},async response=>(await response.text()).includes("<h1"));
+}

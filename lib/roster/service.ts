@@ -1,34 +1,26 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getDiscordMemberRoles } from "@/lib/discord";
+import { getDiscordAccess, rpcAccess, type PortalAccess } from "@/lib/portal-access";
 import { grantSchoolRole } from "./roles";
 
 type Admin = ReturnType<typeof createAdminClient>;
 export class RosterError extends Error {}
 export const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
-export async function requireHead(admin: Admin, actor: string, school: string, assignment = true) {
-  const [settings, team, coach, member] = await Promise.all([
-    admin.from("nhba_discord_settings").select("guild_id,head_coach_role_id").eq("id", true).single(),
-    admin.from("schools").select("discord_role_id").eq("name", school).eq("is_active", true).single(),
-    admin.from("school_staff").select("school,is_head_coach").eq("discord_user_id", actor).eq("staff_role","coach").maybeSingle(),
-    getDiscordMemberRoles(actor),
-  ]);
-  if (!settings.data?.guild_id || settings.data.guild_id !== process.env.DISCORD_GUILD_ID ||
-      !settings.data.head_coach_role_id || !team.data?.discord_role_id ||
-      !member.ok || !member.roles.includes(settings.data.head_coach_role_id) ||
-      !member.roles.includes(team.data.discord_role_id) ||
-      (assignment && (!coach.data?.is_head_coach || coach.data.school !== school))) {
-    throw new RosterError("Confirm the current Head Coach role, school role and official assignment.");
+export async function requireHead(actor: string, school: string) {
+  const access = await getDiscordAccess(actor);
+  if (!access.isHeadCoach || access.school !== school) {
+    throw new RosterError("Confirm the Head Coach role and one mapped school role.");
   }
+  return access;
 }
 
 async function teamRoster(admin: Admin, school: string) {
   const [players, coach] = await Promise.all([
     admin.from("team_signings").select("id,release_granted_at,player_identities!inner(roblox_username,verified_at),school_role_jobs(completed_at)")
       .eq("school", school).eq("status", "active").order("signed_at"),
-    admin.from("school_staff").select("discord_user_id").eq("school", school)
-      .eq("staff_role","coach").eq("is_head_coach", true).maybeSingle(),
+    admin.from("head_coach_history").select("discord_user_id").eq("school", school)
+      .is("ended_at", null).maybeSingle(),
   ]);
   if (players.error || coach.error) throw new Error("Roster unavailable.");
   let headCoach: string | null = null;
@@ -59,20 +51,16 @@ export async function getPublicRoster(slug: string) {
   })) };
 }
 
-export async function getCoachRoster(actor: string, school: string) {
+export async function getCoachRoster(access: PortalAccess) {
   const admin = createAdminClient();
-  const issues: string[] = [];
-  let canManage = true;
-  try { await requireHead(admin, actor, school); } catch {
-    canManage = false;
-    issues.push("Read only. Signing and release require the assigned head coach with both Discord roles.");
-  }
+  const school = access.school;
+  if (!access.isHeadCoach || !school) throw new RosterError("Head coach required.");
   const roster = await teamRoster(admin, school);
   const { data, error } = await admin.from("player_applications")
     .select("id,roblox_username,position,grade,signing_offers(status,expires_at)")
     .eq("status","pending").eq("school",school).order("created_at");
   if (error) throw new Error("Applications unavailable.");
-  return { ...roster, issues, canManage, applications: data.map(row => ({
+  return { ...roster, issues: [] as string[], canManage: true, applications: data.map(row => ({
     id: String(row.id), name: String(row.roblox_username), grade: String(row.grade), position: String(row.position),
     pendingOffer: row.signing_offers.some(offer => offer.status === "pending" && Date.parse(offer.expires_at)>Date.now()),
   })) };
@@ -98,11 +86,12 @@ export async function syncSigning(admin: Admin, id: string, school: string) {
   } catch { return false; }
 }
 
-export async function coachAction(actor: string, school: string, action: "offer"|"release"|"revoke"|"retry", id: string) {
+export async function coachAction(access: PortalAccess, action: "offer"|"release"|"revoke"|"retry", id: string) {
   const admin = createAdminClient();
-  await requireHead(admin, actor, school);
+  const { school, discordId: actor } = access;
+  if (!access.isHeadCoach || !school || !actor) throw new RosterError("Head coach required.");
   if (action === "retry") return await syncSigning(admin,id,school) ? "Role confirmed." : "Retry pending. Check role settings.";
-  const { error } = await admin.rpc("recruit", { p_actor: actor, p_action: action, p_id: id });
+  const { error } = await admin.rpc("recruit", { p_access: rpcAccess(access), p_actor: actor, p_action: action, p_id: id });
   if (error) throw new RosterError(rosterMessage(error.message));
   return { offer: "Offer sent to the player portal for 48 hours.", revoke: "Offer revoked.", release: "Release permission granted." }[action];
 }
@@ -113,7 +102,6 @@ export function rosterMessage(reason: string) {
     ["registration_closed","Applications are closed."],
     ["already_signed","Player already signed. A transfer requires separate approval."],
     ["roster_full","This school already has 15 players."],
-    ["assistant_limit","Two assistants are already assigned."],
     ["unmapped","Ask staff to check this school's Discord role."],
   ]);
   return messages.get(reason) ?? "Unavailable or already processed. Refresh and check your permissions.";
