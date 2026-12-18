@@ -43,15 +43,21 @@ export function project<T,U>(feed: Feed<T>, select:(items:readonly T[])=>U[]): F
   return feed.status === "ready" ? {status:"ready",items:select(feed.items)} : feed;
 }
 
-export function useStats(region = "All regions",division = "All divisions") {
+export function useStats(region = "All regions",division = "All divisions",stage = "All stages",season?:number) {
   const params = new URLSearchParams({view:"stats"});
   if (region !== "All regions") params.set("region",region);
   if (division !== "All divisions") params.set("division",division);
+  if (stage !== "All stages") params.set("stage",stage);
+  if (season !== undefined) params.set("season",String(season));
   return usePublicFeed<StatisticsData>("/api/games?"+params);
 }
 
-export function useGames() {
-  return usePublicFeed<Summary>("/api/games");
+export function useGames(season?:number) {
+  return usePublicFeed<Summary>(season===undefined ? "/api/games" : "/api/games?season="+season);
+}
+
+export function useSeasons() {
+  return usePublicFeed<{season:number;archived:boolean}>("/api/games?view=seasons");
 }
 
 export function scores(items:readonly Summary[]): VerifiedScore[] {

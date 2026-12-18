@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { database, fixture, leader, head, mapHeads } from "./test-database.mjs";
 import { combineExports, fields } from "../lib/results/box-score.ts";
 
@@ -61,6 +62,24 @@ test("K40, the 400 scale, tier gaps, mercy, FFL, ordinary forfeits and season ca
   await assert.rejects(delta(1500,1500,1,2,0,0,"played",false));
   const carry=await db.query("select carry_elo(x)::int rating from unnest(array[2500,2000,1500,1000,500]) x");
   assert.deepEqual(carry.rows.map(r=>r.rating),[2000,1750,1500,1250,1000]);
+});
+
+test("season membership backfills and survives later directory changes",async t=>{
+  const migration="20261218164000_season_membership.sql";
+  const db=await database(file=>file!==migration); t.after(()=>db.close()); await fixture(db);
+  const query=async(sql,args=[]) => (await db.query(sql,args)).rows;
+  await query("select start_competition($1,md5('1')::uuid,1)",[leader]);
+  await db.exec("reset role");
+  await db.exec(readFileSync("supabase/migrations/"+migration,"utf8"));
+  const original=await query("select school,competition_region,competition_division from season_teams order by school");
+  assert.equal(original.length,32);
+  const [first]=original;
+  await query("update schools set division=case division when 'I' then 'II' else 'I' end where id=$1",[first.school]);
+  assert.deepEqual(await query("select school,competition_region,competition_division from season_teams order by school"),original);
+  await db.exec("set role service_role");
+  await assert.rejects(query("update season_teams set competition_division=case competition_division when 'I' then 'II' else 'I' end where school=$1",[first.school]),/immutable_season_membership/);
+  await db.exec("reset role; set role authenticated");
+  await assert.rejects(query("select * from season_teams"),{code:"42501"});
 });
 
 test("one season, weekly releases, immutable snapshots, review, corrections and replay",async t=>{

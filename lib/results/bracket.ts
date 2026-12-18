@@ -8,7 +8,7 @@ function bracket(games:Summary[], size:number, field?:School[]) {
   const advances = new Map<string,number>();
   let champion:School | null = null;
   let held = false;
-  for (const game of games.sort((a,b)=>a.round-b.round)) {
+  for (const game of games.sort((a,b)=>a.round-b.round || a.id.localeCompare(b.id))) {
     const {home,away,score} = game;
     const depth = advances.get(home.slug) ?? 0;
     if (depth < 0 || depth >= rounds.length || depth !== (advances.get(away.slug) ?? 0)
@@ -44,15 +44,18 @@ function bracket(games:Summary[], size:number, field?:School[]) {
 
 export function postseason(items:readonly Summary[],division:string,region:string|null) {
   const assigned = items.filter(g=>g.stage!=="regular" && (g.home.division===division || g.away.division===division));
-  const invalid = assigned.some(g=>g.home.division!==g.away.division ||
+  const relevant = region ? assigned.filter(g=>g.stage==="regional" && (g.home.region===region || g.away.region===region)) : assigned;
+  const invalid = relevant.some(g=>g.home.division!==g.away.division ||
     (g.stage==="regional" && g.home.region!==g.away.region));
   const regional = (name:string)=>bracket(assigned.filter(g=>g.stage==="regional" && g.home.region===name),4);
   const regions = new Set(assigned.filter(g=>g.stage==="regional").map(g=>g.home.region));
-  const field = Array.from(regions).flatMap(name=>regional(name).qualified);
+  const regionalBrackets = Array.from(regions).map(regional);
+  const field = regionalBrackets.flatMap(b=>b.qualified);
   const national = assigned.filter(g=>g.stage==="national");
   const view = region ? regional(region) : bracket(national,8,field);
   const held = invalid || view.held || (!region && national.length>0 &&
-    (regions.size!==4 || field.length!==8 || new Set(field.map(s=>s.slug)).size!==8));
+    (regions.size!==4 || field.length!==8 || new Set(field.map(s=>s.slug)).size!==8 ||
+      regionalBrackets.some(b=>b.held || b.rounds.flat().some(g=>national.some(n=>n.round<=g.round)))));
   return {rounds:view.rounds, held, champion:held ? null : view.champion,
     qualifiers:held ? [] : region ? view.qualified : field};
 }

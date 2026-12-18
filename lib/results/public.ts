@@ -15,7 +15,7 @@ const statuses: Record<string,string> = {
 };
 
 function publicGame(g: Row, schools: Map<string, School>) {
-  const home = schools.get(g.home), away = schools.get(g.away);
+  const home = schools.get(`${g.season}:${g.home}`), away = schools.get(`${g.season}:${g.away}`);
   if (!home || !away) throw new Error("Incomplete matchup");
   const game = {
     id: g.id, season: g.season, round: g.week, stage: g.stage, home, away,
@@ -49,20 +49,26 @@ export const validSlug = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
 
 // The active schedule is bounded by the league format. Detail and career reads
 // also cover archived seasons. Never read candidates, evidence or frozen rosters.
-export async function games(filter: { game?: string; player?: string; stats?: boolean } = {}) {
+export async function seasons() {
+  const admin = createAdminClient();
+  const {data,error} = await admin.from("competition_seasons").select("season,archived").order("season",{ascending:false});
+  if (error) throw error;
+  return data;
+}
+
+export async function games(filter: { game?: string; player?: string; stats?: boolean; season?:number } = {}) {
   const admin = createAdminClient();
   let season: number | null = null;
   if (!filter.game && !filter.player) {
-    const current = await admin.from("competition_seasons").select("season").eq("archived",false).maybeSingle();
+    const query = admin.from("competition_seasons").select("season");
+    const current = await (filter.season === undefined ? query.eq("archived",false) : query.eq("season",filter.season)).maybeSingle();
     if (current.error) throw current.error;
     if (!current.data) return { season, items: [] };
     season = current.data.season;
   }
-  const directory = await admin.from("schools").select("id,name,slug,region,division");
+  const directory = await admin.from("schools").select("id,name,slug");
   if (directory.error) throw directory.error;
-  const schools = new Map<string,School>(directory.data.map(s => [s.id, {
-    name:s.name, slug:s.slug, region:s.region, division:"Division " + s.division,
-  }]));
+  const names = new Map(directory.data.map(s => [s.id,{name:s.name,slug:s.slug}]));
   const items: Game[] = [];
   const size = 500;
   for (let offset = 0; ; offset += size) {
@@ -75,6 +81,20 @@ export async function games(filter: { game?: string; player?: string; stats?: bo
     if (filter.stats) query.not("result","is",null);
     const page = await query.range(offset,offset+size-1);
     if (page.error) throw page.error;
+    if (!page.data.length) break;
+    const schools = new Map<string,School>();
+    const seasonIds = [...new Set(page.data.map(g=>g.season))];
+    for (let start=0; ; start+=size) {
+      const membership = await admin.from("season_teams").select("season,school,competition_region,competition_division")
+        .in("season",seasonIds).order("season").order("school").range(start,start+size-1);
+      if (membership.error) throw membership.error;
+      for (const row of membership.data) {
+        const school = names.get(row.school);
+        if (!school) throw new Error("Missing school directory entry");
+        schools.set(`${row.season}:${row.school}`,{...school,region:row.competition_region,division:"Division "+row.competition_division});
+      }
+      if (membership.data.length<size) break;
+    }
     for (const row of page.data) items.push(publicGame(row,schools));
     if (page.data.length < size) break;
   }
@@ -84,7 +104,7 @@ export async function games(filter: { game?: string; player?: string; stats?: bo
 export function totals(lines: Stats[]) {
   const stats = {} as Stats;
   for (const field of fields) stats[field] = lines.reduce((n, line) => n + line[field], 0);
-  return { ...stats, points:points(stats), rebounds:stats.OffensiveRebounds + stats.DefensiveRebounds };
+  return { ...stats, appearances:lines.length, points:points(stats), rebounds:stats.OffensiveRebounds + stats.DefensiveRebounds };
 }
 
 export function career(items: Game[], slug: string) {
@@ -95,12 +115,12 @@ export function career(items: Game[], slug: string) {
   return log.length ? { slug, username:log[0].line.username, log, totals:totals(log.map(entry=>entry.line)) } : null;
 }
 
-export function statistics(items: Game[], region: string | null, division: string | null) {
+export function statistics(items: Game[], region: string | null, division: string | null, stage: string | null = null) {
   const teams = new Map<string,{ school:School; wins:number; losses:number; scored:number; allowed:number }>();
   const players = new Map<string,{ slug:string; displayName:string; school:School; lines:Stats[] }>();
   for (const g of items) {
     const score = g.score;
-    if (!score) continue;
+    if (!score || (stage && g.stage !== stage)) continue;
     for (const side of ["home","away"] as const) {
       const school = g[side];
       if ((region && school.region !== region) || (division && school.division !== division)) continue;

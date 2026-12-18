@@ -5,7 +5,7 @@ import { postseason } from "../lib/results/bracket.ts";
 test("only regional finalists advance, with separate divisions and reversible results",()=>{
   const division="Division I";
   const team=i=>({slug:String(i),division,region:"Region "+Math.floor(i/4)});
-  const game=(a,b,round,stage="regional")=>({home:team(a),away:team(b),stage,round,score:{home:2,away:1,kind:"played"}});
+  const game=(a,b,round,stage="regional")=>({id:`${stage}-${a}-${b}-${round}`,home:team(a),away:team(b),stage,round,score:{home:2,away:1,kind:"played"}});
   const regionals=[0,4,8,12].flatMap(n=>[game(n,n+1,15),game(n+2,n+3,15),game(n,n+2,16)]);
   const regional=postseason(regionals,division,"Region 0");
   assert.deepEqual(regional.qualifiers.map(s=>s.slug),["0","2"]);
@@ -17,6 +17,13 @@ test("only regional finalists advance, with separate divisions and reversible re
   assert.equal(view().qualifiers.length,8);
   assert.deepEqual(view().rounds.map(r=>r.length),[4,2,1]);
   assert.equal(view().champion.slug,"0");
+  assert.equal(postseason([...regionals,national(0,4,16)],division,null).held,true);
+  assert.equal(postseason([...regionals,national(1,4,17)],division,null).held,true);
+  assert.equal(postseason([...regionals,game(0,4,16)],division,"Region 0").held,true);
+  assert.equal(postseason([...regionals,game(0,4,16)],division,"Region 2").held,false);
+  assert.equal(postseason([...regionals,game(0,4,16)],division,null).held,true);
+  const duplicate = game(0,3,15);
+  assert.equal(postseason([...regionals,duplicate],division,"Region 0").held,true);
   assert.equal(postseason(games,"Division II",null).champion,null);
   games.at(-1).score=null;
   assert.equal(view().champion,null);

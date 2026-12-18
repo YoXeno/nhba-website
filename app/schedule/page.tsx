@@ -11,16 +11,11 @@ const regions = ["All regions", "South", "Midwest", "Northeast", "West"];
 
 const gameStatuses = [
   ["Opponent Assigned", "NHBA has paired the schools and assigned home and away teams."],
-  ["Awaiting Agreement", "The coaches are working out a time to play."],
-  ["Date Proposed", "One coach has suggested a date and time."],
   ["Awaiting Confirmation", "The proposed time still needs confirmation."],
   ["Scheduled", "Both coaches have agreed on the game time."],
   ["In progress", "The game has started. Scores appear after review."],
-  ["Completed", "The game has ended. The score still needs verification."],
   ["Under Review", "NHBA is checking the submitted game information."],
   ["Official", "NHBA has verified the result."],
-  ["Postponed", "The game has been delayed."],
-  ["Disputed", "The game information is in dispute."],
 ];
 const statuses = ["All statuses", ...gameStatuses.map(([name]) => name)];
 

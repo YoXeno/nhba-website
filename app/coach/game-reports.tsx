@@ -9,12 +9,14 @@ type Preview = Report & { quarters: number; complete: boolean; review: boolean; 
 type Team = { name: string; slug: string };
 type Game = {
   id: string; week: number; stage: string; state: keyof typeof labels; version: number;
-  home: Team; away: Team; side: Side; proposedBy: Side | null; tipoff: string | null;
-  canStart: boolean; report: Report | null;
+  home: Team; away: Team; side: Side | null; proposedBy: Side | null; tipoff: string | null;
+  canStart: boolean; canForfeit: boolean; report: Report | null;
   rejection: string | null; duration?:number; segmentQuarters?:number[]; complete: boolean; review: boolean; quarters: number;
   violations: Side[]; choice: "ffl" | "replay" | null;
 };
-type Schedule = { initialize?:number; nextWeek?:number; school: string | null; season: number | null; games: Game[] };
+type Progress = { closedWeek:number; week:number; assigned:number; official:number; unresolved:number; canClose:boolean };
+type Schedule = { initialize?:number; nextWeek?:number; progress?:Progress; school: string | null; season: number | null; games: Game[] };
+type Eligibility = Record<Side,{ signedVerified:number; eligible:number }>;
 type Event = { version: number; action: string; state: string; created_at: string; reason: string | null };
 const labels = {
   assigned: "Assigned", proposed: "Time proposed", scheduled: "Scheduled", playing: "Ready to report",
@@ -46,8 +48,11 @@ function GameDetail({ game, refresh, staff }: { game: Game; refresh: () => void;
   const [events,setEvents] = useState<Event[]>();
   const [mercy,setMercy] = useState(false);
   const [impact,setImpact] = useState(false);
+  const [eligibility,setEligibility] = useState<Eligibility>();
   const pending = game.state === "pending" || game.state === "disputed";
   const official = game.state === "verified" || game.state === "corrected";
+  const forfeited = game.state === "forfeited" || game.state === "double-forfeited";
+  const pregame = ["assigned","proposed","scheduled"].includes(game.state);
   const violation = game.violations?.[0];
   const winner = violation === "home" ? "away" : "home";
   const margin = game.report ? game.report[winner] - game.report[violation] : 0;
@@ -84,7 +89,7 @@ function GameDetail({ game, refresh, staff }: { game: Game; refresh: () => void;
       return;
     }
     const warning = action === "reject" ? "Both coaches will see your reason." :
-      official ? "This removes the official result until staff approve it again." : "This decision will be recorded.";
+      official || action === "dispute" ? "This removes the official result until staff approve it again." : "This decision will be recorded.";
     if (window.confirm("Confirm " + action + " for this game? " + warning)) {
       send(action, { reason:reason.trim(), ...extra });
     }
@@ -119,10 +124,23 @@ function GameDetail({ game, refresh, staff }: { game: Game; refresh: () => void;
     <p className="text-sm text-slate-300">{game.stage} · {staff ? "Staff review" : "You are " + game.side} · {game.tipoff
       ? new Date(game.tipoff).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) + " (local time)"
       : "Time to be agreed"}</p>
-    {game.state === "proposed" && (game.proposedBy === game.side
+    {pregame && (!staff || events) && <div className="space-y-2">
+      <button className={button} disabled={busy} onClick={()=>void run(async()=>{
+        setEligibility(undefined);
+        setEligibility(await results<Eligibility>({action:"pregame",game:game.id}));
+      })}>Check roster eligibility</button>
+      {eligibility && <div role="status" className="space-y-1 text-sm">
+        {(["home","away"] as const).map(side=><p key={side}>
+          {game[side].name} · {eligibility[side].eligible} eligible of {eligibility[side].signedVerified} signed and verified
+          {eligibility[side].eligible<5 && " · Fewer than five eligible players"}
+        </p>)}
+        <p>Eligibility at the last check. Rosters and suspensions are captured again at tipoff.</p>
+      </div>}
+    </div>}
+    {!staff && game.state === "proposed" && (game.proposedBy === game.side
       ? <p>Waiting for the opposing coach to confirm.</p>
       : <button className={button} disabled={busy} onClick={() => send("confirm")}>Confirm proposed tipoff</button>)}
-    {["assigned","proposed"].includes(game.state) && (
+    {!staff && ["assigned","proposed"].includes(game.state) && (
       <form className="flex flex-wrap items-end gap-3" onSubmit={e => {
         e.preventDefault();
         const time = new Date(String(new FormData(e.currentTarget).get("time")));
@@ -135,7 +153,7 @@ function GameDetail({ game, refresh, staff }: { game: Game; refresh: () => void;
         <button className={button} disabled={busy}>Propose tipoff</button>
       </form>
     )}
-    {game.state === "scheduled" && (game.canStart
+    {game.state === "scheduled" && (!staff || events) && (game.canStart
       ? <button disabled={busy} className={button} onClick={() => {
           if (window.confirm("Start this game and freeze both rosters and eligibility now?")) send("start");
         }}>Start game and capture rosters</button>
@@ -160,7 +178,7 @@ function GameDetail({ game, refresh, staff }: { game: Game; refresh: () => void;
       <details><summary className="cursor-pointer font-bold">Decision history</summary>
         {events.map(e => <p key={e.version} className="mt-2 text-sm">v{e.version} · {new Date(e.created_at).toLocaleString()} · {e.action} → {e.state} {e.reason}</p>)}
       </details>
-      {game.state !== "rejected" && <fieldset className="space-y-3" disabled={busy}>
+      {(pending || official || forfeited || game.canForfeit) && <fieldset className="space-y-3" disabled={busy}>
         <label className="block">Decision reason or evidence
           <textarea className={input} value={reason} maxLength={1500} onChange={e => setReason(e.target.value)} />
         </label>
@@ -172,7 +190,12 @@ function GameDetail({ game, refresh, staff }: { game: Game; refresh: () => void;
             <button className={button} disabled={!game.complete || (game.quarters<4 && !mercy)} onClick={()=>rule("verify",{mercy})}>Approve result</button>
             <button className={button} onClick={()=>rule("reject")}>Reject and request resubmission</button>
           </>}
-          {canEdit && official && <button className={button} onClick={()=>rule("dispute")}>Dispute and withhold result</button>}
+          {(official || forfeited) && <button className={button} onClick={()=>rule("dispute")}>Dispute and withhold result</button>}
+          {game.canForfeit && <>
+            {(["home","away"] as const).map(winner=><button className={button} key={winner}
+              onClick={()=>rule("forfeit",{winner})}>Forfeit · {game[winner].name} wins</button>)}
+            <button className={button} onClick={()=>rule("double-forfeit")}>Record double forfeit</button>
+          </>}
           {(pending || official) && (["home","away"] as const).filter(side=>!game.violations.includes(side)).map(side=>
             <button className={button} key={side} onClick={()=>rule("flag",{side})}>Flag {side} suspension evidence</button>)}
           {game.state==="disputed" && (!violation || (game.violations.length===1 && (margin<30 || game.choice==="replay"))) &&
@@ -253,7 +276,7 @@ function SeasonActions({schedule,refresh}:{schedule:Schedule;refresh:()=>void}) 
     <p className="text-sm text-slate-300">{schedule.initialize
       ? "Leadership · 14 rounds per school. Coaches agree on tipoff times."
       : "Leadership · Closing a completed week publishes the rankings."}</p>
-    <button disabled={busy} className={button} onClick={apply}>{label}</button>
+    <button disabled={busy || (!schedule.initialize && !schedule.progress?.canClose)} className={button} onClick={apply}>{label}</button>
     {error && <p role="alert">{error}</p>}
   </div>;
 }
@@ -263,6 +286,7 @@ export default function GameReports({ school }: { school: string | null }) {
   const [selected, setSelected] = useState("");
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
+  const [filter,setFilter] = useState("All games");
   const refresh = useCallback(() => {
     setSchedule(undefined);
     setError("");
@@ -291,18 +315,31 @@ export default function GameReports({ school }: { school: string | null }) {
     };
   }, [school, revision]);
   const games = schedule?.games ?? [];
-  const game = games.find(g => g.id === selected);
+  const needsReview = (g:Game) => ["pending","disputed","rejected"].includes(g.state);
+  const visible = games.filter(g=>filter==="All games" || (filter==="Needs review" ? needsReview(g) :
+    filter==="Current week" ? g.week===schedule?.progress?.week : ["verified","corrected","forfeited","double-forfeited"].includes(g.state)));
+  const game = visible.find(g => g.id === selected) ?? visible[0];
   return <section className="mt-8 min-w-0 rounded-2xl border border-white/10 bg-[#101827] p-5 wrap-anywhere sm:p-7">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-2xl font-bold">Game reports{schedule?.season ? " · Season " + schedule.season : ""}</h2>
       <button className={button} onClick={refresh}>Refresh games</button>
     </div>
+    {schedule?.progress && <div className="mt-4 rounded-lg border border-white/10 p-4" role="status">
+      <h3 className="font-bold">Week {schedule.progress.week} · {schedule.progress.official} of {schedule.progress.assigned} games official</h3>
+      <p className="text-sm text-slate-300">{schedule.progress.closedWeek ? `Manually closed through week ${schedule.progress.closedWeek}. ` : "Opening rankings published. "}
+        {schedule.progress.unresolved} unresolved games through this week. {schedule.progress.canClose ? "Ready for manual closure." : "Closure pending."}</p>
+    </div>}
     {school === null && schedule && <SeasonActions schedule={schedule} refresh={refresh} />}
-    {!game && <p className="mt-4" role="status">{error || (schedule ? "No game reports available for this season." : "Loading games…")}</p>}
+    {school === null && !!games.length && <label className="mt-4 block">Show games
+      <select className={input} value={filter} onChange={e=>setFilter(e.target.value)}>
+        <option>All games</option><option>Current week</option><option>Needs review</option><option>Official results</option>
+      </select>
+    </label>}
+    {!game && <p className="mt-4" role="status">{error || (schedule ? "No games in this view." : "Loading games…")}</p>}
     {game && <>
       <label className="mt-4 block">{school ? "Assigned game" : "Select a report"}
         <select className={input} value={game.id} onChange={e => setSelected(e.target.value)}>
-          {games.map(g => <option key={g.id} value={g.id}>Week {g.week} · {g.away.name} at {g.home.name} · {labels[g.state]}</option>)}
+          {visible.map(g => <option key={g.id} value={g.id}>Week {g.week} · {g.away.name} at {g.home.name} · {labels[g.state]}</option>)}
         </select>
       </label>
       <h3 className="mt-4 font-bold" role="status">{game.away.name} at {game.home.name} · {labels[game.state]}</h3>

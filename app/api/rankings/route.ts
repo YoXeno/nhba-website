@@ -1,7 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { failure, reply } from "@/lib/results/http";
 
-type Entry = { position: number; school: { name: string; slug: string }; rating: number; wins: number; losses: number };
+type Entry = { id:string; position: number; school: { name: string; slug: string }; rating: number; wins: number; losses: number };
 
 export async function GET(request: Request) {
   const scope = new URL(request.url).searchParams.get("scope");
@@ -11,16 +11,20 @@ export async function GET(request: Request) {
     const { data, error } = await admin.rpc("current_rankings");
     if (error?.code === "PGRST202" || (!error && !data)) return reply({ release: null, items: [] });
     if (error || !Array.isArray(data.standings) || data.standings.length !== 32) throw new Error();
-    const directory = await admin.from("schools").select("slug,region,division");
+    const directory = await admin.from("season_teams").select("school,competition_region,competition_division").eq("season",data.season);
     if (directory.error) throw directory.error;
-    const schools = new Map(directory.data.map(s=>[s.slug,s]));
+    const schools = new Map(directory.data.map(s=>[s.school,s]));
     return reply({
       release: { season: data.season, week: data.week, publishedAt: data.publishedAt },
-      items: data.standings.map((r: Entry) => ({
-        position: r.position, region:schools.get(r.school.slug)?.region,
-        division:"Division "+schools.get(r.school.slug)?.division, school: { name: r.school.name, slug: r.school.slug },
-        rating: Math.round(r.rating * 100)/100, record: r.wins + "–" + r.losses,
-      })),
+      items: data.standings.map((r: Entry) => {
+        const school = schools.get(r.id);
+        if (!school) throw new Error("Missing season membership");
+        return {
+          position: r.position, region:school.competition_region,
+          division:"Division "+school.competition_division, school: { name: r.school.name, slug: r.school.slug },
+          rating: Math.round(r.rating * 100)/100, record: r.wins + "–" + r.losses,
+        };
+      }),
     });
   } catch { return failure(503,"Rankings unavailable."); }
 }

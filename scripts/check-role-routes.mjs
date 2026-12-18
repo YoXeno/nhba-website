@@ -57,6 +57,8 @@ function fixture({ errors = {}, useRealSync = false, saveError = null, readBack 
         competition.actions.push(args);
         return { data: args.p_action === "context" ? competition.context : { state: "pending" } };
       }
+      if (name === "game_roster" && competition) return {data:competition.roster,error:competition.rosterError};
+      if (name === "current_rankings" && competition) return {data:competition.release,error:null};
       if (name === "save_school_roles") {
         assert.equal(args.p_actor,actor);
         assert.equal(Object.keys(args.p_roles).length,32);
@@ -247,6 +249,56 @@ test("only independent staff review reports, with no access to original uploads 
   }
 });
 
+test("pregame readiness uses current roster counts and never exposes private identifiers",async()=>{
+  const competition={actions:[],context:{side:"home",canRule:false,state:"scheduled",home:"s0",away:"s1"},roster:[
+    ...Array.from({length:5},(_,i)=>({side:"home",suspensions:[],username:"private"+i,roblox:"secret"})),
+    {side:"away",suspensions:["private-id"],username:"private"},
+    {side:"away",suspensions:[],username:"private"},
+  ]};
+  const f=fixture({competition});
+  f.schools.forEach((s,i)=>s.slug="s"+i);
+  const check=()=>f.request("results",{action:"pregame",game:id});
+  f.grant(coach);
+  const response=await check();
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{home:{signedVerified:5,eligible:5},away:{signedVerified:2,eligible:1}});
+  assert.ok(f.calls.includes("game_roster"));
+  assert.ok(competition.actions.every(a=>a.p_action==="context"));
+  competition.context.side=null;
+  f.grant(coach);
+  assert.equal((await check()).status,403);
+  assert.ok(!f.calls.includes("game_roster"));
+  f.grant(leader);
+  assert.equal((await check()).status,403);
+  competition.context.canRule=true;
+  assert.equal((await check()).status,200);
+  competition.context.state="playing";
+  assert.equal((await check()).status,409);
+});
+
+test("staff weekly progress includes unreported games and protects manual closure",async()=>{
+  const result={home:30,away:0,kind:"forfeit",lines:[]};
+  const games=Array.from({length:16},(_,i)=>({id:"game"+i,week:1,home:String(i*2),away:String(i*2+1),state:"forfeited",result}));
+  games[0].state="assigned"; games[0].result=null;
+  const f=fixture({competition:{tables:{competition_seasons:{season:1,closed_week:0},competition_games:games}}});
+  f.grant(leader);
+  const review=async()=> (await f.request("results",{action:"review"})).json();
+  let schedule=await review();
+  assert.deepEqual(schedule.progress,{closedWeek:0,week:1,assigned:16,official:15,unresolved:1,canClose:false});
+  assert.equal(schedule.games[0].canForfeit,true);
+  assert.equal(schedule.games[1].canForfeit,false);
+  games[0].state="disputed"; games[0].candidate={home:5,away:2,lines:[],violations:["home"]};
+  assert.equal((await review()).games[0].canForfeit,false);
+  games[0].state="forfeited"; games[0].result=result;
+  assert.equal((await review()).progress.canClose,true);
+  games.pop();
+  assert.equal((await review()).progress.canClose,false);
+  f.grant({isStaff:true});
+  schedule=await review();
+  assert.equal(schedule.nextWeek,undefined);
+  assert.equal(schedule.progress.assigned,15);
+});
+
 test("unprivileged sessions cannot forge result or season authorization in the body", async () => {
   const { request, grant, calls } = fixture();
   const season = { action: "initialize", season: 1, ...leader };
@@ -362,7 +414,8 @@ test("public games hide submissions, aggregate approved lines and replace correc
   const row = { ...season, id, week:1, stage:"regular", home:"0", away:"1", state:"proposed",
     tipoff:"2026-01-01T00:00:00Z", completed_at:"2026-01-02T01:00:00Z", candidate:"secret", roster:"secret",
     result:{ home:3, away:2, lines:[line], kind:"played" } };
-  const f=fixture({competition:{tables:{competition_games:[row], competition_seasons:season}}});
+  const membership=Array.from({length:32},(_,i)=>({season:1,school:String(i),competition_region:"South",competition_division:i?"II":"I"}));
+  const f=fixture({competition:{tables:{competition_games:[row], competition_seasons:season,season_teams:membership}}});
   f.schools.forEach((s,i)=>Object.assign(s,{slug:"s"+i,region:"South",division:i?"II":"I"}));
   const get = async (suffix="") => {
     const response = await f.load("@/app/api/games/route").GET(new Request(origin+"/api/games"+suffix));
@@ -387,12 +440,19 @@ test("public games hide submissions, aggregate approved lines and replace correc
   assert.equal(data.teams[0].wins,1);
   assert.equal(leaders(data,true,"FG%")[0].value,50);
   assert.equal(leaders(data,true,"3P%")[0].value,50);
+  assert.equal(leaders(data,true,"Points per game")[0].value,3);
+  assert.equal(leaders(data,true,"Box-score appearances")[0].value,1);
+  assert.deepEqual(leaders(data,true,"Assist / turnover ratio"),[]);
   assert.deepEqual(leaders(data,true,"FT%"),[]);
   assert.equal(leaders(data,false,"Win Percentage")[0].value,100);
   assert.equal(leaders(data,false,"Point Differential")[1].value,-1);
   data.players.push({...data.players[0],slug:"another"});
   assert.deepEqual(leaders(data,true,"Points").map(row=>row.position),[1,1]);
   assert.equal((await get("?view=stats&division=Division+II")).players.length,0);
+  assert.deepEqual(await get("?view=stats&stage=national"),{players:[],teams:[]});
+  f.schools[0].region="West"; f.schools[0].division="II";
+  assert.equal((await get()).home.region,"South");
+  assert.equal((await get()).home.division,"Division I");
   row.state="corrected";
   line.ThreesMade=2;
   row.result.home=6;
@@ -409,6 +469,24 @@ test("public games hide submissions, aggregate approved lines and replace correc
   assert.equal((await stats()).teams[1].losses,1);
   row.state="disputed";
   assert.deepEqual((await stats()).teams,[]);
+});
+
+test("published ranking filters use season membership even after a school changes divisions",async()=>{
+  const entries=Array.from({length:32},(_,i)=>({id:String(i),position:i+1,rating:1500,wins:0,losses:0,
+    school:{name:`School ${i}`,slug:"s"+i}}));
+  const membership=entries.map((r,i)=>({school:r.id,competition_region:"South",competition_division:i<16?"I":"II"}));
+  const f=fixture({competition:{release:{season:1,week:0,publishedAt:"2026-12-01T00:00:00Z",standings:entries},
+    tables:{season_teams:membership}}});
+  f.schools[0].division="II";f.schools[0].region="West";
+  const get=()=>f.load("@/app/api/rankings/route").GET(new Request(origin+"/api/rankings?scope=national"));
+  const response=await get();
+  assert.equal(response.status,200);
+  const {items}=await response.json();
+  assert.equal(items[0].division,"Division I");
+  assert.equal(items[0].region,"South");
+  assert.equal(items[31].position,32);
+  membership.pop();
+  assert.equal((await get()).status,503);
 });
 
 test("season generation and manual closure are restricted to leadership",async()=>{

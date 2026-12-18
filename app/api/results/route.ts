@@ -1,8 +1,8 @@
 import { rpcAccess } from "@/lib/portal-access";
-import { combineExports, digest, fields, points, type Line } from "@/lib/results/box-score";
+import { combineExports, digest, fields, points, type Line, type Member } from "@/lib/results/box-score";
 import { authorizedPost, databaseError, failure, reply } from "@/lib/results/http";
 
-const actions = new Set(["context","propose","confirm","start","preview","submit","correct","dispute","reject","previewCorrection","history",
+const actions = new Set(["context","pregame","propose","confirm","start","preview","submit","correct","dispute","reject","previewCorrection","history",
   "flag","verify","forfeit","double-forfeit","ffl","choose","replay"]);
 
 function boxScore(report: { home: number; away: number; lines: Line[] }) {
@@ -40,9 +40,7 @@ export async function POST(request: Request) {
       const query = admin.from("competition_games")
         .select("id,week,stage,home,away,tipoff,proposed_by,version,state,candidate,result,rejection_note,choice")
         .eq("season", number).order("week");
-      const { data, error } = await (staff
-        ? query.in("state",["pending","disputed","rejected","verified","corrected"])
-        : query.or(`home.eq.${team!.id},away.eq.${team!.id}`));
+      const { data, error } = await (staff ? query : query.or(`home.eq.${team!.id},away.eq.${team!.id}`));
       if (error) return failure(503, "Games unavailable.");
       const school = (id: string) => {
         const row = schools.data.find(s => s.id === id);
@@ -59,23 +57,54 @@ export async function POST(request: Request) {
           violations: g.candidate?.violations ?? [], choice: g.choice, complete: g.candidate?.complete,
           review: g.candidate?.review, quarters: g.candidate?.quarters, duration:g.candidate?.duration,
           segmentQuarters:g.candidate?.segmentQuarters,
+          canForfeit: staff && g.week <= closed_week+1 &&
+            ["assigned","proposed","scheduled","playing","pending","disputed"].includes(g.state) &&
+            !g.candidate?.violations?.length && !g.candidate?.review,
           canStart: g.state === "scheduled" && g.week <= closed_week + 1 && Date.parse(g.tipoff) <= Date.now(),
           report: report ? boxScore(report) : null,
         };
       });
-      return reply({ school: name, season: number, games, nextWeek:leadership ? closed_week+1 : undefined });
+      const nextWeek = closed_week+1;
+      const weekGames = data.filter(g => g.week === nextWeek);
+      const unresolved = data.filter(g => g.week <= nextWeek && !g.result).length;
+      const progress = staff ? {
+        closedWeek:closed_week, week:nextWeek, assigned:weekGames.length,
+        official:weekGames.filter(g=>g.result).length, unresolved,
+        canClose:weekGames.length > 0 && (nextWeek > 14 || weekGames.length === 16) && unresolved === 0,
+      } : undefined;
+      return reply({ school: name, season: number, games, progress, nextWeek:leadership ? nextWeek : undefined });
     }
     if (typeof game !== "string" || !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(game) ||
         typeof action !== "string" || !actions.has(action) ||
         (reason !== undefined && (typeof reason !== "string" || reason.length > 1500))) {
       return failure(400,"Invalid game or decision.");
     }
-    if (!access.isStaff && !["context","propose","confirm","start","preview","submit","dispute","choose"].includes(action)) {
+    if (!access.isStaff && !["context","pregame","propose","confirm","start","preview","submit","dispute","choose"].includes(action)) {
       return failure(403, "Staff required.");
     }
     const args = { p_access: rpcAccess(access), p_actor: actor, p_game: game };
     const { data: ctx, error } = await admin.rpc("result_command", { ...args, p_action: "context" });
     if (error) return databaseError(error);
+    if (action === "pregame") {
+      if (!ctx.side && !ctx.canRule) return failure(403,"Assigned coach or independent staff required.");
+      if (!["assigned","proposed","scheduled"].includes(ctx.state)) return failure(409,"Game already started or resolved.");
+      const {data:schools,error:directoryError} = await admin.from("schools").select("name,slug")
+        .in("slug",[ctx.home,ctx.away]);
+      const home = schools?.find(s=>s.slug===ctx.home);
+      const away = schools?.find(s=>s.slug===ctx.away);
+      if (directoryError || !home || !away) return failure(503,"School assignment unavailable.");
+      const roster = await admin.rpc("game_roster",{p_home:home.name,p_away:away.name});
+      if (roster.error || !Array.isArray(roster.data)) return failure(503,"Eligibility unavailable.");
+      const rows = roster.data as Pick<Member,"side"|"suspensions">[];
+      if (rows.some(m=>!m || !["home","away"].includes(m.side) || !Array.isArray(m.suspensions))) {
+        return failure(503,"Eligibility unavailable.");
+      }
+      const counts = (side:string) => {
+        const members = rows.filter(m=>m.side===side);
+        return {signedVerified:members.length,eligible:members.filter(m=>!m.suspensions.length).length};
+      };
+      return reply({home:counts("home"),away:counts("away")});
+    }
     if (action === "history") {
       if (!ctx.canRule) return failure(403, "An independent reviewer is required.");
       const events = await admin.from("game_events").select("version,action,state,created_at,reason")

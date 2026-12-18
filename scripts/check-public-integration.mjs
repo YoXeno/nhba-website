@@ -105,6 +105,12 @@ await check("/api/games?view=stats",200,{},async response => {
     items.length === 1 && Array.isArray(items[0].players) && Array.isArray(items[0].teams));
 });
 await check("/api/games?game=invalid",400);
+await check("/api/games?stage=invalid",400);
+await check("/api/games?season=0",400);
+await check("/api/games?view=seasons",200,{},async response=>{
+  const {items}=await response.json();
+  return Array.isArray(items) && items.every(s=>Number.isSafeInteger(s.season) && typeof s.archived==="boolean");
+});
 await check("/api/rankings?scope=national",200,{},async response => {
   const { release, items } = await response.json();
   return Array.isArray(items) && (release === null ? items.length === 0 : items.length === 32 &&

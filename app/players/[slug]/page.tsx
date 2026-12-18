@@ -20,7 +20,8 @@ async function Profile({params}:Props) {
       <h2 className="league-heading wrap-anywhere">{player.username}</h2>
       <p className="league-copy">Career totals across approved box scores · Most recent school <SchoolName school={log[0].game[log[0].line.side]} /></p>
       <dl className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
-        {Object.entries({Points:t.points,Rebounds:t.rebounds,Assists:t.Assists,Steals:t.Steals,Blocks:t.Blocks,
+        {Object.entries({"Box-score appearances":t.appearances,Points:t.points,Rebounds:t.rebounds,Assists:t.Assists,
+          PPG:(t.points/t.appearances).toFixed(1),RPG:(t.rebounds/t.appearances).toFixed(1),APG:(t.Assists/t.appearances).toFixed(1),Steals:t.Steals,Blocks:t.Blocks,
           Turnovers:t.Turnovers,Fouls:t.Fouls,"Plus / minus":t.PlusMinus,"2PT":t.TwosMade+"/"+t.TwosAttempted,
           "3PT":t.ThreesMade+"/"+t.ThreesAttempted,"FT":t.FreeThrowsMade+"/"+t.FreeThrowsAttempted})
           .map(([k,v])=><div key={k}><dt className="eyebrow">{k}</dt><dd className="text-xl font-bold">{v}</dd></div>)}
