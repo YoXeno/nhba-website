@@ -8,6 +8,7 @@ const pending = [
   "20261217011058_recruitment.sql",
   "20261217012148_official_k40.sql",
   "20261217015641_discord_authorization.sql",
+  "20261217223239_game_review.sql",
 ];
 
 test("upgrade from registration safety preserves existing records and saves all 32 mappings atomically", async t => {
