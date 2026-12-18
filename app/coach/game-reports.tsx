@@ -216,9 +216,10 @@ function GameDetail({ game, refresh, staff }: { game: Game; refresh: () => void;
       {preview.violations.map(side => <p className="text-amber-200" key={side}>{game[side].name} has suspended player activity. Staff must resolve it.</p>)}
       <p className="text-sm">Only staff can correct or approve a submitted result. Approval is required for official stats, standings and Elo.</p>
       <button disabled={busy} className={button} onClick={() => {
-        if (staff) return rule("correct",{ exports:draft.files, timing:draft.timing });
+        const upload = { exports: draft.files, timing: draft.timing };
+        if (staff) return rule("correct", upload);
         if (window.confirm("Submit " + game.home.name + " " + preview.home + " – " + preview.away + " " + game.away.name + " for staff review?")) {
-          send("submit", { exports: draft.files });
+          send("submit", upload);
         }
       }}>{staff ? "Save correction for review" : game.state === "rejected" ? "Resubmit corrected report" : "Submit score and statistics"}</button>
     </>}

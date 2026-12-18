@@ -6,6 +6,8 @@
 2. Native username exports match the supplied 12-player sample (120–135). Confirm whether real interruption files contain incremental or cumulative statistics. Only nonoverlapping segments can be combined. Native compatibility is unconfirmed. Final scores come from validated lines. The existing RPC requires original exports.
 3. In a development season with two linked heads and five eligible signed players on each side, open **Game reports** in /coach. Propose a time, confirm as the other coach and start at tipoff. Preview and submit, then use **Game reports** in /staff as independent staff. Reject with a coach-visible reason, resubmit changed files on the frozen roster, approve and check both portals. Repeat with a documented correction. A live authenticated run remains outstanding.
 
+Read-only hosted preflight on December 18 confirmed the two previously recorded migrations, zero seasons and games, and all league controls closed. The original game-state constraint, result command, roster function and suspension view exist. The new `rejection_note` column is absent, so the game-review migration must precede the reporting UI release. The local upgrade test passed against a populated pre-release fixture. No hosted migration was applied during verification.
+
 The portal uses same-origin JSON POSTs to `/api/results`. The `assigned` action derives the school from live access and returns the active schedule. The `preview` action takes the same game, version and exports as `submit`, without writing a result. Submission revalidates the original strings against the frozen roster. Browser roles have no direct RPC access.
 
 Targeted checks passed for TypeScript, lint, simulated desktop and mobile uploads, route permissions, duplicate protection, eligibility and the approval boundary. To rerun the focused automated tests, use `node --test --test-name-pattern="one season|interruptions|assigned games|unprivileged sessions" scripts/check-competition.mjs scripts/check-role-routes.mjs`.
@@ -14,7 +16,11 @@ Targeted checks passed for TypeScript, lint, simulated desktop and mobile upload
 
 Staff POST to `/api/competition` with `action: "initialize"` and a positive integer `season`. Initialization validates the field and persists the opening release, then schedules 224 regular games without dates. Repeating initialization leaves those rows intact. A future season requires an archived predecessor and a full returning field. Staff close a completed week with `action: "close"`, `season` and `week`. There is no automatic closure.
 
+Leadership can perform these actions from **Game reports** in `/staff`. The current season and next week are determined by the server. The interface requires explicit confirmation before initializing a season or publishing a weekly release.
+
 `GET /api/rankings?scope=national` returns `release` (season, week and publishedAt) and ordered `items` (school name and slug, position, record, rating). A missing release yields null and an empty array. Initial releases use week zero. Equal ratings use the persisted opening position for deterministic display. Only closed weeks are published. A disputed week and later releases are withheld. Corrections rebuild the public values while preserving the actual opening tiers for SOS. Internal Elo remains unrounded. Staff should review the equal-rating convention before the first release.
+
+The schedule and homepage use `GET /api/games` for the active season and published scores. Game detail uses `GET /api/games?game=<uuid>` and includes approved box-score lines when available. `GET /api/games?view=stats` returns verified season totals with optional region and division filters. The public player detail page aggregates approved game logs across seasons. The championships page follows assigned regional and national games, derives qualifiers from regional finalists, and withholds inconsistent advancement until review. Tournament seeding, automatic assignment and season archival still require an agreed operational workflow.
 
 ## Result actions
 

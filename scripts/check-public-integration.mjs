@@ -92,6 +92,27 @@ for (const path of ["/staff/login","/coach/login"]) {
 }
 await check("/api/registration",200,{},async response =>
   response.headers.get("cache-control")?.includes("no-store") && typeof (await response.json()).open === "boolean");
+await check("/api/games",200,{},async response => {
+  const { season, items } = await response.json();
+  return (season === null || Number.isSafeInteger(season)) && Array.isArray(items) &&
+    items.every(game => typeof game.id === "string" && game.home?.slug && game.away?.slug &&
+      (game.score === null || (Number.isSafeInteger(game.score?.home) && Number.isSafeInteger(game.score?.away) &&
+        !("lines" in game.score))));
+});
+await check("/api/games?view=stats",200,{},async response => {
+  const { season, items } = await response.json();
+  return Array.isArray(items) && (season === null ? items.length === 0 :
+    items.length === 1 && Array.isArray(items[0].players) && Array.isArray(items[0].teams));
+});
+await check("/api/games?game=invalid",400);
+await check("/api/rankings?scope=national",200,{},async response => {
+  const { release, items } = await response.json();
+  return Array.isArray(items) && (release === null ? items.length === 0 : items.length === 32 &&
+    items.every(item => typeof item.school?.slug === "string" && Number.isSafeInteger(item.position)));
+});
 for (const path of ["/register", "/legal", "/legal/terms", "/legal/privacy"]) {
+  await check(path,200,{},async response=>(await response.text()).includes("<h1"));
+}
+for (const path of ["/", "/schedule", "/rankings", "/statistics", "/players", "/championships"]) {
   await check(path,200,{},async response=>(await response.text()).includes("<h1"));
 }

@@ -1,6 +1,18 @@
 # NHBA registration release review
 
-## Production verification on December 17, 2026
+## Launch readiness checklist, December 17, 2026
+
+[PR #14](https://github.com/YoXeno/nhba-website/pull/14) established the coach roster controls at `12f2e9a`. Registration was open during the earlier review. Leadership approved a temporary closure pending Legal Center publication. [PR #15](https://github.com/YoXeno/nhba-website/pull/15) subsequently published the approved policies at `3da06ea`.
+
+- [x] **League controls.** Supabase shows registration, recruitment and releases closed, with no enabled overrides. The closure has one audit entry. The public registration API returned `open=false` and the page showed both application paths closed.
+- [x] **Navigation and mobile.** All 17 distinct header, footer and homepage anchor targets passed. Home, Schools, Register and Coach Login had no horizontal overflow at 320 and 390 pixels. The mobile menu opened and navigated to Schools and Register without browser errors.
+- [x] **School assignments.** All 32 active schools have distinct mappings. The designated Atascocita coach passed the linked identity, role and assignment checks.
+- [ ] **Live coach session.** The production check stopped at Discord sign-in. After the designated coach signs in, verify the private roster shows only Atascocita and no offer or release buttons. Do not submit transactions.
+- [ ] **Discord delivery.** The read-only check found no Gateway listener in the website repository. Discord reported zero session starts used in the current allowance. An existing external listener could still be running. Confirm with the bot operator before [switching interaction delivery](https://docs.discord.com/developers/interactions/receiving-and-responding). The HTTP endpoint remains unset, `/sign` is registered and `/syncschools` is absent. No commands were activated.
+- [x] **Legal Center publication.** The December 17 release published the Terms and Privacy Policy. See [publication and operational follow-up](legal-publication.md) for the agreed contact, deletion process, age and guardian requirements, and outstanding retention details.
+- [ ] **Registration reopening.** Keep registration closed until leadership explicitly reopens it.
+
+## Earlier production verification before PR #14
 
 Vercel deployed PR #13 at `d6f1528`. Supabase project `yhpiyasyhmrkkrzizzsc` recorded the four files below as one migration, `20261217083728_results_intake_recruitment_official_k40_discord_authorization`. **Do not replay those files on production.**
 
