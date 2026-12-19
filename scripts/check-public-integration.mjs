@@ -74,6 +74,7 @@ const sameOrigin = { ...emptyPost, headers: { ...emptyPost.headers, origin } };
 await check("/api/coach/roster",401,sameOrigin);
 await check("/api/results",401,sameOrigin);
 await check("/api/competition",401,sameOrigin);
+await check("/api/staff/rules",401,sameOrigin);
 await check("/api/staff/management",403,sameOrigin);
 // These pages stream a redirect in the React response after the layout is sent.
 for (const portal of ["coach", "staff"]) {
@@ -92,6 +93,35 @@ for (const path of ["/staff/login","/coach/login"]) {
 }
 await check("/api/registration",200,{},async response =>
   response.headers.get("cache-control")?.includes("no-store") && typeof (await response.json()).open === "boolean");
+await check("/api/games",200,{},async response => {
+  const { season, items } = await response.json();
+  return (season === null || Number.isSafeInteger(season)) && Array.isArray(items) &&
+    items.every(game => typeof game.id === "string" && game.home?.slug && game.away?.slug &&
+      (game.score === null || (Number.isSafeInteger(game.score?.home) && Number.isSafeInteger(game.score?.away) &&
+        !("lines" in game.score))));
+});
+await check("/api/games?view=stats",200,{},async response => {
+  const { season, items } = await response.json();
+  return Array.isArray(items) && (season === null ? items.length === 0 :
+    items.length === 1 && Array.isArray(items[0].players) && Array.isArray(items[0].teams));
+});
+await check("/api/games?game=invalid",400);
+await check("/api/games?stage=invalid",400);
+await check("/api/games?season=0",400);
+await check("/api/games?view=seasons",200,{},async response=>{
+  const {items}=await response.json();
+  return Array.isArray(items) && items.every(s=>Number.isSafeInteger(s.season) && typeof s.archived==="boolean");
+});
+await check("/api/awards?season=1",200,{},async response=>Array.isArray((await response.json()).items));
+await check("/api/awards?season=1&record=Points",200,{},async response=>Array.isArray((await response.json()).items));
+await check("/api/rankings?scope=national",200,{},async response => {
+  const { release, items } = await response.json();
+  return Array.isArray(items) && (release === null ? items.length === 0 : items.length === 32 &&
+    items.every(item => typeof item.school?.slug === "string" && Number.isSafeInteger(item.position)));
+});
 for (const path of ["/register", "/legal", "/legal/terms", "/legal/privacy"]) {
+  await check(path,200,{},async response=>(await response.text()).includes("<h1"));
+}
+for (const path of ["/", "/schedule", "/rankings", "/statistics", "/players", "/championships"]) {
   await check(path,200,{},async response=>(await response.text()).includes("<h1"));
 }

@@ -202,7 +202,7 @@ export async function syncSchools(admin: Admin, access: PortalAccess) {
   return "All 32 Discord school mappings saved and verified.";
 }
 
-export async function grantSchoolRole(discordId: string, name: string, roleId: string) {
+export async function grantSchoolRole(discordId: string, name: string, roleId: string, previous?:{name:string;roleId:string}) {
   if (!validId(discordId) || !validId(roleId)) throw new SchoolSyncError("Missing mapping.");
   const discord = discordClient();
   const guild = await inspectGuild(discord);
@@ -210,7 +210,11 @@ export async function grantSchoolRole(discordId: string, name: string, roleId: s
   const path = "/members/" + discordId;
   const member = validateMember(await discord.request<Member>(path), discordId);
   if (member.pending || member.user.bot || member.user.system) throw new SchoolSyncError("Member unavailable.");
+  if (previous && (!validId(previous.roleId) || previous.roleId===roleId || !matchRole(guild,previous.name,previous.roleId,true).role || member.roles.includes(roles.coaching.head))) {
+    throw new SchoolSyncError("Previous school role needs review.");
+  }
   if (!member.roles.includes(roleId)) await discord.request(path + "/roles/" + roleId, "PUT");
+  if(previous && member.roles.includes(previous.roleId)) await discord.request(path+"/roles/"+previous.roleId,"DELETE");
   const confirmed = validateMember(await discord.request<Member>(path), discordId);
-  if (!confirmed.roles.includes(roleId)) throw new SchoolSyncError("Unconfirmed role.");
+  if (!confirmed.roles.includes(roleId) || (previous && confirmed.roles.includes(previous.roleId))) throw new SchoolSyncError("Unconfirmed role.");
 }

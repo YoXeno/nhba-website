@@ -7,6 +7,11 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "node --test --test-concurrency=2 scripts/check-account-link.mjs scripts/check-bracket.mjs scripts/check-competition.mjs scripts/check-discord-access.mjs scripts/check-league-components.mjs scripts/check-owner-rules.mjs scripts/check-recruitment.mjs scripts/check-registration.mjs scripts/check-release-upgrade.mjs scripts/check-role-routes.mjs",
+    "test:integration": "node scripts/check-public-integration.mjs",
+    "test:integration:local": "node scripts/test-local-integration.mjs",
+    "check": "npm run lint && npm run typecheck && npm test",
     "discord:register": "node --env-file=.env.local scripts/register-discord-command.mjs"
   },
   "dependencies": {

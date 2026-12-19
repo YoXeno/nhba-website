@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { EmptyPanel, FieldSelect, LeaguePage } from "../league-ui";
-import { unpublished } from "../league-data/feed";
+import { project, scores, useGames } from "../league-data/live";
 import { Schedule, Scores } from "../league-data/games";
 
 const rounds = Array.from({ length: 14 }, (_, index) => index + 1);
@@ -11,22 +11,25 @@ const regions = ["All regions", "South", "Midwest", "Northeast", "West"];
 
 const gameStatuses = [
   ["Opponent Assigned", "NHBA has paired the schools and assigned home and away teams."],
-  ["Awaiting Agreement", "The coaches are working out a time to play."],
-  ["Date Proposed", "One coach has suggested a date and time."],
   ["Awaiting Confirmation", "The proposed time still needs confirmation."],
   ["Scheduled", "Both coaches have agreed on the game time."],
-  ["Completed", "The game has ended. The score still needs verification."],
+  ["In progress", "The game has started. Scores appear after review."],
   ["Under Review", "NHBA is checking the submitted game information."],
   ["Official", "NHBA has verified the result."],
-  ["Postponed", "The game has been delayed."],
-  ["Disputed", "The game information is in dispute."],
 ];
 const statuses = ["All statuses", ...gameStatuses.map(([name]) => name)];
 
 export default function SchedulePage() {
+  const games = useGames();
   const [round, setRound] = useState(1);
   const [region, setRegion] = useState(regions[0]);
   const [status, setStatus] = useState(statuses[0]);
+
+  const selected = project(games,items=>items.filter(g=>
+    g.stage === "regular" && g.round === round && (region === regions[0] || g.home.region === region)
+    && (status === statuses[0] || g.status === status)));
+  const latest = project(games,items=>scores(items.filter(g=>region === regions[0] ||
+    g.home.region === region || g.away.region === region)).slice(0,16));
 
   return (
     <LeaguePage
@@ -68,7 +71,7 @@ export default function SchedulePage() {
           <FieldSelect label="Game status" options={statuses} value={status} onChange={setStatus} />
         </div>
         <Schedule
-          feed={unpublished}
+          feed={selected}
           pending={
             <EmptyPanel title={`Round ${round} matchups unavailable`}>
               <span className="mb-2 block font-semibold text-slate-300">{region} · {status}</span>
@@ -86,7 +89,7 @@ export default function SchedulePage() {
           </Link>
         </div>
         <Scores
-          feed={unpublished}
+          feed={latest}
           pending={
             <EmptyPanel title="No verified scores available">
               Coaches submit final scores and Practical Basketball box scores for NHBA review.

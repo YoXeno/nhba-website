@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import GameReports from "../coach/game-reports";
 
 type School = {
   id: string;
@@ -235,6 +236,13 @@ export default function StaffDashboard() {
     (item) => item.status === "active",
   );
   const coaches = unavailable.has("coaches") ? null : data.coaches;
+  const activeSchools = data.schools.filter(s=>s.is_active);
+  const groups = ["South","West","Midwest","Northeast"].flatMap(region=>["I","II"].map(division=>
+    activeSchools.filter(s=>s.region===region && s.division===division).length));
+  const mapped = activeSchools.filter(s=>s.discord_role_id && /^\d{15,22}$/.test(s.discord_role_id));
+  const uniqueMappings = new Set(mapped.map(s=>s.discord_role_id)).size;
+  const activeNames = new Set(activeSchools.map(s=>s.name));
+  const headSchools = new Set(coaches?.filter(c=>c.is_head_coach && activeNames.has(c.school)).map(c=>c.school));
 
   const filteredSchools = data.schools.filter((school) =>
     `${school.name} ${school.city} ${school.state}`
@@ -271,6 +279,7 @@ export default function StaffDashboard() {
     "Applications",
     "Coaches",
     "Players & Rosters",
+    "Game reports",
   ];
 
   return (
@@ -319,11 +328,12 @@ export default function StaffDashboard() {
               </ul>
             </aside>
           )}
+          {section === "Game reports" && <GameReports school={null} />}
           {section === "Overview" && (
             <>
               <div className="mt-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 {[
-                  ["Active Schools", data.schools.filter((s) => s.is_active).length],
+                  ["Active Schools", activeSchools.length],
                   ["Pending Applications", pendingCount],
                   ["Active Signings", activeSignings?.length],
                   ["Official Coaches", coaches?.length],
@@ -339,6 +349,24 @@ export default function StaffDashboard() {
                   </div>
                 ))}
               </div>
+
+              <section className="mt-7 rounded-2xl border border-white/10 bg-[#101827] p-6" aria-labelledby="launch-readiness">
+                <h2 id="launch-readiness" className="text-xl font-bold">Launch readiness</h2>
+                <dl className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div><dt className="text-sm text-gray-400">Competition field</dt>
+                    <dd className="font-bold">{groups.every(count=>count===4) && activeSchools.length===32 ? "32 schools · Field complete" : "School distribution needs review"}</dd></div>
+                  <div><dt className="text-sm text-gray-400">Distinct Discord school mappings</dt>
+                    <dd className="font-bold">{uniqueMappings} / {activeSchools.length}</dd></div>
+                  <div><dt className="text-sm text-gray-400">Schools with confirmed head coaches</dt>
+                    <dd className="font-bold">{coaches ? `${headSchools.size} / ${activeSchools.length}` : "Unavailable"}</dd></div>
+                  {(["registration","recruitment","release"] as const).map(operation=>{
+                    const enabled = unavailable.has("controls") ? undefined : data.controls.find(c=>c.operation===operation && c.scope==="league")?.enabled;
+                    return <div key={operation}><dt className="text-sm capitalize text-gray-400">{operation} · League-wide</dt>
+                      <dd className="font-bold">{enabled===undefined ? "Unavailable" : enabled ? "Enabled — check scope restrictions" : "Closed"}</dd></div>;
+                  })}
+                </dl>
+                <button className={buttonClass+" mt-5"} onClick={()=>setSection("Game reports")}>Review competition progress</button>
+              </section>
 
               <div className="mt-7 rounded-2xl border border-white/10 bg-[#101827] p-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">

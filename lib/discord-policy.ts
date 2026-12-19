@@ -5,6 +5,7 @@ export const roles = {
   staff: {
     administrator: "1581106144179523594", moderator: "1581106149711941782",
     trialModerator: "1581106150848466984", support: "1581106151674744854",
+    referee: "1581106161921556480", statistician: "1581106210990587945",
   },
   coaching: { head: "1581106157987303557", athleticDirector: "1565815822797242555" },
   eligible: "1565815822738526397",
@@ -18,8 +19,18 @@ export const reservedIds = new Set([guildId, roles.eligible, ...Object.values(ro
 
 export function permissions(ids: string[]) {
   const isLeadership = Object.values(roles.leadership).some(id => ids.includes(id));
-  // No grants have been approved for the remaining staff roles.
-  return { isLeadership, isStaff: isLeadership, isAthleticDirector: ids.includes(roles.coaching.athleticDirector) };
+  return { isLeadership, isStaff: isLeadership || Object.values(roles.staff).some(id=>ids.includes(id)), isAthleticDirector: ids.includes(roles.coaching.athleticDirector) };
+}
+
+const grants = {
+  administration:[roles.staff.administrator],routine_results:[roles.staff.administrator],operations:[roles.staff.administrator],
+  review_stats:[roles.staff.administrator,roles.staff.statistician],incident:[roles.staff.administrator,roles.staff.referee],
+  moderation:[roles.staff.moderator],moderation_report:[roles.staff.moderator,roles.staff.trialModerator],
+  support:[roles.staff.support],awards:[roles.staff.administrator,roles.staff.statistician],
+};
+export type Capability = keyof typeof grants;
+export function hasCapability(access:{isLeadership:boolean;roleIds:string[]},capability:Capability) {
+  return access.isLeadership || grants[capability].some(id=>access.roleIds.includes(id));
 }
 
 export type School = { name: string; is_active: boolean; discord_role_id: string | null };

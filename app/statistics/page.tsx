@@ -3,30 +3,40 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ChoiceGroup, EmptyPanel, FieldSelect, LeaguePage } from "../league-ui";
-import { unpublished } from "../league-data/feed";
+import { project, useSeasons, useStats } from "../league-data/live";
+import { usePublishedField } from "../rankings/published";
+import { leaders } from "./leaders";
 import { Statistics } from "../league-data/tables";
 
 const playerCategories = [
   "Points",
+  "Points per game",
   "Rebounds",
+  "Rebounds per game",
+  "Offensive rebounds",
+  "Defensive rebounds",
   "Assists",
+  "Assists per game",
+  "Assist / turnover ratio",
   "Steals",
   "Blocks",
   "FG%",
   "3P%",
   "FT%",
   "Turnovers",
+  "Fouls",
   "Plus / Minus",
+  "Box-score appearances",
 ];
 
 const teamCategories = [
   "Wins",
+  "Losses",
   "Win Percentage",
   "Points For",
   "Points Against",
   "Point Differential",
   "Elo Rating",
-  "Strength of Schedule",
 ];
 
 const playerGuide = [
@@ -44,11 +54,35 @@ const teamGuide = [
   ["Team ratings", "Elo · SOS", "Elo measures relative team strength. Strength of schedule reflects the competition a team faces."],
 ];
 
+function Leaderboard({players,category,region,division,stage,season}:{players:boolean;category:string;region:string;division:string;stage:string;season?:number}) {
+  const stageValues:Record<string,string> = {"Regular season":"regular","Regional playoffs":"regional","National playoffs":"national"};
+  const stageValue = stageValues[stage] ?? "All stages";
+  const feed=useStats(region,division,stageValue,season);
+  return <Statistics feed={project(feed,([data])=>leaders(data,players,category))}
+    subject={players ? "Player" : "Team"} category={category} pending={
+      <EmptyPanel title={`No verified ${players ? "player" : "team"} statistics available`}>
+        <span className="mb-2 block font-semibold text-slate-300">{category} · {region} · {division}</span>
+        Leaderboards will appear here once NHBA publishes approved game statistics.
+      </EmptyPanel>
+    } />;
+}
+
+function ReleasedElo({region,division}:{region:string;division:string}) {
+  const feed=usePublishedField(region,division);
+  return <Statistics subject="Team" category="Published Elo" feed={project(feed,rows=>rows.map(r=>({
+    position:r.position, id:r.school.slug, name:r.school.name, value:r.rating, unit:"",
+  })))} pending={<EmptyPanel title="Elo pending">No published rankings yet.</EmptyPanel>} />;
+}
+
 export default function StatisticsPage() {
   const [view, setView] = useState("Players");
   const [category, setCategory] = useState(playerCategories[0]);
   const [region, setRegion] = useState("All regions");
   const [division, setDivision] = useState("All divisions");
+  const [stage, setStage] = useState("All stages");
+  const [season,setSeason] = useState("Current season");
+  const seasonFeed = useSeasons();
+  const archived = seasonFeed.status==="ready" ? seasonFeed.items.filter(s=>s.archived) : [];
 
   const players = view === "Players";
   const categories = players ? playerCategories : teamCategories;
@@ -92,20 +126,18 @@ export default function StatisticsPage() {
             value={division}
             onChange={setDivision}
           />
+          {category!=="Elo Rating" && <FieldSelect label="Stage"
+            options={["All stages","Regular season","Regional playoffs","National playoffs"]} value={stage} onChange={setStage} />}
+          {category!=="Elo Rating" && !!archived.length && <FieldSelect label="Season"
+            options={["Current season",...archived.map(s=>"Season "+s.season)]} value={season} onChange={setSeason} />}
         </div>
-        <Statistics
-          feed={unpublished}
-          subject={players ? "Player" : "Team"}
-          category={category}
-          pending={
-            <EmptyPanel title={`No verified ${players ? "player" : "team"} statistics available`}>
-              <span className="mb-2 block font-semibold text-slate-300">
-                {category} · {region} · {division}
-              </span>
-              Leaderboards will appear here once NHBA publishes approved game statistics.
-            </EmptyPanel>
-          }
-        />
+        <p className="league-copy mb-4">{category==="Elo Rating" ? "National positions from the latest weekly release." :
+          "Verified season statistics, highest first. Season-average leaders require seven regular-season appearances. An all-zero line counts only with verified participation. Filters use the school represented in each game."}</p>
+        {players && category.includes("%") && <p className="league-copy mb-4">Shooting percentage leaders require league-approved minimum attempts. Categories stay pending until their thresholds are configured.</p>}
+        {players && (category.includes("%") || category === "Assist / turnover ratio") && <p className="league-copy mb-4">Players with a zero denominator have no value for this category.</p>}
+        {category==="Elo Rating" ? <ReleasedElo region={region} division={division} />
+          : <Leaderboard players={players} category={category} region={region} division={division} stage={stage}
+            season={season==="Current season" ? undefined : Number(season.replace("Season ",""))} />}
       </section>
 
       <section aria-labelledby="stat-guide">
