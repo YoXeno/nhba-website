@@ -51,7 +51,10 @@ const fixture = createServer((req,res)=>{
     "GET /rest/v1/competition_seasons":matching(seasons,searchParams),
     "GET /rest/v1/competition_games":matching(games,searchParams),
     "GET /rest/v1/season_teams":matching(membership,searchParams),
+    "GET /rest/v1/stat_thresholds":{fg_attempts:null,three_attempts:null,ft_attempts:null},
     "POST /rest/v1/rpc/current_rankings":release,
+    "POST /rest/v1/rpc/published_awards":[],
+    "POST /rest/v1/rpc/published_records":[],
   };
   res.setHeader("Content-Type","application/json");
   if (!Object.hasOwn(responses,route)) {

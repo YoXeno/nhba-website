@@ -28,11 +28,12 @@ function bracket(games:Summary[], size:number, field?:School[]) {
       advances.set(school.slug,-1);
     }
     if (!score) continue;
-    if (score.kind==="double-forfeit" || score.home===score.away) {
+    const adjudicated=score.kind==="double-forfeit" && [home.slug,away.slug].includes(game.advancing ?? "");
+    if (!adjudicated && (score.kind==="double-forfeit" || score.home===score.away)) {
       held = true;
       break;
     }
-    const winner = score.home>score.away ? home : away;
+    const winner = adjudicated ? (game.advancing===home.slug ? home : away) : score.home>score.away ? home : away;
     advances.set(winner.slug,depth+1);
     if (depth===rounds.length-1) champion = winner;
   }
@@ -45,7 +46,7 @@ function bracket(games:Summary[], size:number, field?:School[]) {
 export function postseason(items:readonly Summary[],division:string,region:string|null) {
   const assigned = items.filter(g=>g.stage!=="regular" && (g.home.division===division || g.away.division===division));
   const relevant = region ? assigned.filter(g=>g.stage==="regional" && (g.home.region===region || g.away.region===region)) : assigned;
-  const invalid = relevant.some(g=>g.home.division!==g.away.division ||
+  const invalid = relevant.some(g=>g.bracketHeld || g.home.division!==g.away.division ||
     (g.stage==="regional" && g.home.region!==g.away.region));
   const regional = (name:string)=>bracket(assigned.filter(g=>g.stage==="regional" && g.home.region===name),4);
   const regions = new Set(assigned.filter(g=>g.stage==="regional").map(g=>g.home.region));

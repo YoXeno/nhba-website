@@ -132,7 +132,8 @@ export default function StatisticsPage() {
             options={["Current season",...archived.map(s=>"Season "+s.season)]} value={season} onChange={setSeason} />}
         </div>
         <p className="league-copy mb-4">{category==="Elo Rating" ? "National positions from the latest weekly release." :
-          "Verified season statistics, highest first. Per-game averages use approved box-score appearances. Filters use the school represented in each game."}</p>
+          "Verified season statistics, highest first. Season-average leaders require seven regular-season appearances. An all-zero line counts only with verified participation. Filters use the school represented in each game."}</p>
+        {players && category.includes("%") && <p className="league-copy mb-4">Shooting percentage leaders require league-approved minimum attempts. Categories stay pending until their thresholds are configured.</p>}
         {players && (category.includes("%") || category === "Assist / turnover ratio") && <p className="league-copy mb-4">Players with a zero denominator have no value for this category.</p>}
         {category==="Elo Rating" ? <ReleasedElo region={region} division={division} />
           : <Leaderboard players={players} category={category} region={region} division={division} stage={stage}

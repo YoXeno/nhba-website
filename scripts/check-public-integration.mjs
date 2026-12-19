@@ -74,6 +74,7 @@ const sameOrigin = { ...emptyPost, headers: { ...emptyPost.headers, origin } };
 await check("/api/coach/roster",401,sameOrigin);
 await check("/api/results",401,sameOrigin);
 await check("/api/competition",401,sameOrigin);
+await check("/api/staff/rules",401,sameOrigin);
 await check("/api/staff/management",403,sameOrigin);
 // These pages stream a redirect in the React response after the layout is sent.
 for (const portal of ["coach", "staff"]) {
@@ -111,6 +112,8 @@ await check("/api/games?view=seasons",200,{},async response=>{
   const {items}=await response.json();
   return Array.isArray(items) && items.every(s=>Number.isSafeInteger(s.season) && typeof s.archived==="boolean");
 });
+await check("/api/awards?season=1",200,{},async response=>Array.isArray((await response.json()).items));
+await check("/api/awards?season=1&record=Points",200,{},async response=>Array.isArray((await response.json()).items));
 await check("/api/rankings?scope=national",200,{},async response => {
   const { release, items } = await response.json();
   return Array.isArray(items) && (release === null ? items.length === 0 : items.length === 32 &&

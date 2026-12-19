@@ -66,7 +66,7 @@ test("K40, the 400 scale, tier gaps, mercy, FFL, ordinary forfeits and season ca
 
 test("season membership backfills and survives later directory changes",async t=>{
   const migration="20261218164000_season_membership.sql";
-  const db=await database(file=>file!==migration); t.after(()=>db.close()); await fixture(db);
+  const db=await database(file=>file<migration); t.after(()=>db.close()); await fixture(db);
   const query=async(sql,args=[]) => (await db.query(sql,args)).rows;
   await query("select start_competition($1,md5('1')::uuid,1)",[leader]);
   await db.exec("reset role");

@@ -4,7 +4,7 @@ import type { PublicSchool } from "./feed";
 
 export type Report = {
   home: number; away: number;
-  lines: (Stats & { player?: string; username: string; side: "home" | "away"; points: number })[];
+  lines: (Stats & { player?: string; username: string; side: "home" | "away"; points: number; zeroLine?:boolean;participated?:boolean })[];
 };
 
 export function BoxScore({ game, report }: { game: { home:PublicSchool; away:PublicSchool }; report: Report }) {

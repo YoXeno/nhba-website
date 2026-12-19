@@ -8,6 +8,10 @@ export type Ranking = {
   school: PublicSchool;
   record: string | null;
   rating: number | null;
+  regionalRecord?:string|null;
+  weightedWinPct?:number|null;
+  regionRank?:number;
+  regionalDivisionRank?:number;
 };
 
 export type Statistic = {
@@ -18,7 +22,7 @@ export type Statistic = {
   unit: string;
 };
 
-export function Rankings({ feed, pending, compact = false }: FeedProps<Ranking> & { compact?: boolean }) {
+export function Rankings({ feed, pending, compact = false, regional = false }: FeedProps<Ranking> & { compact?: boolean; regional?:boolean }) {
   return (
     <FeedPanel feed={feed} pending={pending} label="rankings" empty="No ranked schools in this view.">
       {(rows) => (
@@ -29,15 +33,17 @@ export function Rankings({ feed, pending, compact = false }: FeedProps<Ranking> 
               <th scope="col">Rank</th>
               <th scope="col">School</th>
               {!compact && <th scope="col">Record</th>}
+              {regional && <th scope="col">Weighted Win %</th>}
               <th scope="col">Elo</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ school, position, record, rating }) => (
+            {rows.map(({ school, position, record, rating, weightedWinPct }) => (
               <tr key={school.slug}>
                 <td>{position}</td>
                 <th scope="row"><SchoolName school={school} /></th>
                 {!compact && <td>{record ?? "—"}</td>}
+                {regional && <td>{weightedWinPct==null ? "—" : (weightedWinPct*100).toFixed(2)+"%"}</td>}
                 <td>{rating ?? "—"}</td>
               </tr>
             ))}

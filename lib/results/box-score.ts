@@ -13,6 +13,7 @@ export type Member = {
   roblox: string;
   side: Side;
   suspensions: string[];
+  restricted?: boolean;
 };
 export type Line = Pick<Member, "player" | "username" | "side"> & Stats;
 export type Snapshot = { home: string; away: string; roster: Member[] };
@@ -124,7 +125,7 @@ export function combineExports(raw: unknown, snapshot: Snapshot, timing?: unknow
         const stats = readStats(row);
         score += points(stats);
         canonical.push([member.roblox, stats]);
-        if (member.suspensions.length) {
+        if (member.suspensions.length || member.restricted) {
           if (fields.some(k => stats[k] !== 0)) violations.add(side);
           else inconclusive.add(member.player);
         }

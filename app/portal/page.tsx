@@ -88,11 +88,11 @@ export default function Portal() {
               {account.offers.map(offer => (
                 <article key={offer.id} className="mt-5 border-t border-white/10 pt-4">
                   <h3 className="text-lg font-bold">{offer.school}</h3>
-                  <p className="my-3 text-sm text-slate-300">Expires {new Date(offer.expires_at).toLocaleString()}. Signing closes all your other offers and publishes your Roblox username on the roster.</p>
+                  <p className="my-3 text-sm text-slate-300">Expires {new Date(offer.expires_at).toLocaleString()}. {account.school && account.school!==offer.school ? "Acceptance transfers your active signing. A same-division transfer without a coach release carries a three-game waiting period. " : ""}Signing closes your other offers and publishes your Roblox username on the roster.</p>
                   {["accept","decline"].map(action => (
                     <button className={action === "accept" ? button : "ml-5 underline"} key={action} disabled={busy} onClick={() => {
                       if (window.confirm("Confirm " + action + " for " + offer.school + "?")) void send({action,id:offer.id});
-                    }}>{action === "accept" ? "Accept and sign" : "Decline"}</button>
+                    }}>{action === "accept" ? account.school && account.school!==offer.school ? "Accept transfer" : "Accept and sign" : "Decline"}</button>
                   ))}
                 </article>
               ))}

@@ -3,11 +3,12 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { fields, points, type Line, type Stats } from "@/lib/results/box-score";
 
 export type School = { name: string; slug: string; division: string; region: string };
-type Result = { home: number; away: number; kind: "played" | "ffl" | "forfeit" | "double-forfeit"; lines: Line[] };
+type Result = { home: number; away: number; kind: "played" | "ffl" | "forfeit" | "double-forfeit"; lines: Line[]; participants?:string[] };
 type Row = {
   id: string; season: number; week: number; stage: "regular" | "regional" | "national";
   home: string; away: string; tipoff: string | null; completed_at: string | null;
   state: string; result: Result | null;
+  advance_school?:string|null;
 };
 const statuses: Record<string,string> = {
   assigned: "Opponent Assigned", proposed: "Awaiting Confirmation", scheduled: "Scheduled",
@@ -20,7 +21,8 @@ function publicGame(g: Row, schools: Map<string, School>) {
   const game = {
     id: g.id, season: g.season, round: g.week, stage: g.stage, home, away,
     tipoff: ["assigned","proposed"].includes(g.state) ? null : g.tipoff,
-    status: statuses[g.state] ?? "Official",
+    status: statuses[g.state] ?? "Official", advancing:g.advance_school===g.home ? home.slug : g.advance_school===g.away ? away.slug : null,
+    bracketHeld:false,
   };
   const r = g.result;
   if (!r || !["verified","corrected","forfeited","double-forfeited"].includes(g.state)) {
@@ -34,7 +36,8 @@ function publicGame(g: Row, schools: Map<string, School>) {
       if (!Number.isSafeInteger(line[field])) throw new Error("Invalid line");
       stats[field] = line[field];
     }
-    return { player: line.player, username: line.username, side: line.side, points: points(stats), ...stats };
+    return { player: line.player, username: line.username, side: line.side, points: points(stats), ...stats,
+      participated:fields.some(field=>stats[field]!==0) || (r.participants?.includes(line.player) ?? false) };
   }) : [];
   return { ...game, score: { home: r.home, away: r.away, kind: r.kind, completedAt: g.completed_at, lines } };
 }
@@ -73,7 +76,7 @@ export async function games(filter: { game?: string; player?: string; stats?: bo
   const size = 500;
   for (let offset = 0; ; offset += size) {
     const query = admin.from("competition_games")
-      .select("id,season,week,stage,home,away,state,tipoff,completed_at,result")
+      .select("id,season,week,stage,home,away,state,tipoff,completed_at,result,advance_school")
       .order("season",{ascending:false}).order("week",{ascending:false}).order("id");
     if (filter.game) query.eq("id",filter.game);
     if (filter.player) query.contains("result",{ lines:[{player:filter.player}] });
@@ -98,13 +101,22 @@ export async function games(filter: { game?: string; player?: string; stats?: bo
     for (const row of page.data) items.push(publicGame(row,schools));
     if (page.data.length < size) break;
   }
+  if (season!==null && !filter.stats) {
+    const last=Math.max(14,...items.filter(g=>g.stage!=="regular").map(g=>g.round));
+    if (last>14) {
+      const checks=await Promise.all(["I","II"].map(division=>admin.rpc("playoff_division_consistent",{p_season:season,p_through:last,p_division:division})));
+      if (checks.some(check=>check.error)) throw new Error("Bracket unavailable");
+      for (const g of items) if (g.stage!=="regular" && checks[g.home.division==="Division I" ? 0 : 1].data===false) g.bracketHeld=true;
+    }
+  }
   return { season, items };
 }
 
-export function totals(lines: Stats[]) {
+type AppearanceLine = Stats & {participated?:boolean};
+export function totals(lines: AppearanceLine[]) {
   const stats = {} as Stats;
   for (const field of fields) stats[field] = lines.reduce((n, line) => n + line[field], 0);
-  return { ...stats, appearances:lines.length, points:points(stats), rebounds:stats.OffensiveRebounds + stats.DefensiveRebounds };
+  return { ...stats, appearances:lines.filter(line=>line.participated ?? fields.some(field=>line[field]!==0)).length, points:points(stats), rebounds:stats.OffensiveRebounds + stats.DefensiveRebounds };
 }
 
 export function career(items: Game[], slug: string) {
@@ -115,9 +127,14 @@ export function career(items: Game[], slug: string) {
   return log.length ? { slug, username:log[0].line.username, log, totals:totals(log.map(entry=>entry.line)) } : null;
 }
 
-export function statistics(items: Game[], region: string | null, division: string | null, stage: string | null = null) {
+export type Thresholds={fg_attempts:number|null;three_attempts:number|null;ft_attempts:number|null};
+export function statistics(items: Game[], region: string | null, division: string | null, stage: string | null = null, thresholds:Thresholds={fg_attempts:null,three_attempts:null,ft_attempts:null}) {
   const teams = new Map<string,{ school:School; wins:number; losses:number; scored:number; allowed:number }>();
-  const players = new Map<string,{ slug:string; displayName:string; school:School; lines:Stats[] }>();
+  const players = new Map<string,{ slug:string; displayName:string; school:School; lines:AppearanceLine[] }>();
+  const regular = new Map<string,number>();
+  for (const game of items) if (game.stage==="regular") for (const line of game.score?.lines ?? []) {
+    if (line.participated) regular.set(line.player,(regular.get(line.player)??0)+1);
+  }
   for (const g of items) {
     const score = g.score;
     if (!score || (stage && g.stage !== stage)) continue;
@@ -135,7 +152,7 @@ export function statistics(items: Game[], region: string | null, division: strin
         if (line.side !== side) continue;
         // Newest outing supplies the historical school and username.
         const player = players.get(line.player) ?? {
-          slug:line.player, displayName:line.username, school, lines:[] as Stats[],
+          slug:line.player, displayName:line.username, school, lines:[] as AppearanceLine[],
         };
         player.lines.push(line);
         players.set(line.player,player);
@@ -144,7 +161,8 @@ export function statistics(items: Game[], region: string | null, division: strin
   }
   return {
     teams:Array.from(teams.values()),
-    players:Array.from(players.values(),({lines,...profile})=>({...profile, totals:totals(lines)})),
+    players:Array.from(players.values(),({lines,...profile})=>({...profile,regularAppearances:regular.get(profile.slug)??0, totals:totals(lines)})),
+    thresholds,
   };
 }
 export type StatisticsData = ReturnType<typeof statistics>;

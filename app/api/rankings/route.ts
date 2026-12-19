@@ -1,7 +1,8 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { failure, reply } from "@/lib/results/http";
 
-type Entry = { id:string; position: number; school: { name: string; slug: string }; rating: number; wins: number; losses: number };
+type Entry = { id:string; position: number; school: { name: string; slug: string }; rating: number; wins: number; losses: number;
+  regionalWins:number;regionalLosses:number;weightedWins:number;weightedLosses:number;weightedWinPct:number|null;regionRank:number;regionalDivisionRank:number };
 
 export async function GET(request: Request) {
   const scope = new URL(request.url).searchParams.get("scope");
@@ -23,6 +24,9 @@ export async function GET(request: Request) {
           position: r.position, region:school.competition_region,
           division:"Division "+school.competition_division, school: { name: r.school.name, slug: r.school.slug },
           rating: Math.round(r.rating * 100)/100, record: r.wins + "–" + r.losses,
+          regionalRecord:r.regionalWins===undefined ? null : r.regionalWins+"–"+r.regionalLosses,
+          weightedWins:r.weightedWins,weightedLosses:r.weightedLosses,weightedWinPct:r.weightedWinPct,
+          regionRank:r.regionRank,regionalDivisionRank:r.regionalDivisionRank,
         };
       }),
     });

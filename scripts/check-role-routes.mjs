@@ -46,7 +46,7 @@ function fixture({ errors = {}, useRealSync = false, saveError = null, readBack 
         player_identities: [{discord_user_id:actor,linked_at:"2026-12-09T06:00:00Z",verified_at:"2026-12-13T06:00:00Z"}],
       };
       const query = { data: rows[table] ?? [], error: errors[table] ?? null };
-      for (const method of ["range", "not", "contains", "select", "eq", "in", "or", "order", "limit", "insert", "update", "maybeSingle"]) {
+      for (const method of ["range", "not", "contains", "select", "eq", "in", "or", "order", "limit", "insert", "update", "maybeSingle","single"]) {
         query[method] = () => query;
       }
       return query;
@@ -284,7 +284,7 @@ test("staff weekly progress includes unreported games and protects manual closur
   f.grant(leader);
   const review=async()=> (await f.request("results",{action:"review"})).json();
   let schedule=await review();
-  assert.deepEqual(schedule.progress,{closedWeek:0,week:1,assigned:16,official:15,unresolved:1,canClose:false});
+  assert.deepEqual(schedule.progress,{closedWeek:0,week:1,assigned:16,official:15,unresolved:1,canClose:false,deadline:null,bracketHeld:false});
   assert.equal(schedule.games[0].canForfeit,true);
   assert.equal(schedule.games[1].canForfeit,false);
   games[0].state="disputed"; games[0].candidate={home:5,away:2,lines:[],violations:["home"]};
@@ -293,7 +293,7 @@ test("staff weekly progress includes unreported games and protects manual closur
   assert.equal((await review()).progress.canClose,true);
   games.pop();
   assert.equal((await review()).progress.canClose,false);
-  f.grant({isStaff:true});
+  f.grant({isStaff:true,roleIds:["1581106144179523594"]});
   schedule=await review();
   assert.equal(schedule.nextWeek,undefined);
   assert.equal(schedule.progress.assigned,15);
@@ -415,7 +415,8 @@ test("public games hide submissions, aggregate approved lines and replace correc
     tipoff:"2026-01-01T00:00:00Z", completed_at:"2026-01-02T01:00:00Z", candidate:"secret", roster:"secret",
     result:{ home:3, away:2, lines:[line], kind:"played" } };
   const membership=Array.from({length:32},(_,i)=>({season:1,school:String(i),competition_region:"South",competition_division:i?"II":"I"}));
-  const f=fixture({competition:{tables:{competition_games:[row], competition_seasons:season,season_teams:membership}}});
+  const thresholds={fg_attempts:1,three_attempts:1,ft_attempts:1};
+  const f=fixture({competition:{tables:{competition_games:[row], competition_seasons:season,season_teams:membership,stat_thresholds:thresholds}}});
   f.schools.forEach((s,i)=>Object.assign(s,{slug:"s"+i,region:"South",division:i?"II":"I"}));
   const get = async (suffix="") => {
     const response = await f.load("@/app/api/games/route").GET(new Request(origin+"/api/games"+suffix));
@@ -429,7 +430,7 @@ test("public games hide submissions, aggregate approved lines and replace correc
   for (const state of ["playing","pending","disputed","rejected"]) {
     row.state=state;
     assert.equal((await get()).score,null);
-    assert.deepEqual(await stats(),{players:[],teams:[]});
+    assert.deepEqual(await stats(),{players:[],teams:[],thresholds});
   }
   row.state="verified";
   assert.equal((await get()).score.lines,undefined);
@@ -440,6 +441,8 @@ test("public games hide submissions, aggregate approved lines and replace correc
   assert.equal(data.teams[0].wins,1);
   assert.equal(leaders(data,true,"FG%")[0].value,50);
   assert.equal(leaders(data,true,"3P%")[0].value,50);
+  assert.deepEqual(leaders(data,true,"Points per game"),[]);
+  data.players[0].regularAppearances=7;
   assert.equal(leaders(data,true,"Points per game")[0].value,3);
   assert.equal(leaders(data,true,"Box-score appearances")[0].value,1);
   assert.deepEqual(leaders(data,true,"Assist / turnover ratio"),[]);
@@ -449,7 +452,7 @@ test("public games hide submissions, aggregate approved lines and replace correc
   data.players.push({...data.players[0],slug:"another"});
   assert.deepEqual(leaders(data,true,"Points").map(row=>row.position),[1,1]);
   assert.equal((await get("?view=stats&division=Division+II")).players.length,0);
-  assert.deepEqual(await get("?view=stats&stage=national"),{players:[],teams:[]});
+  assert.deepEqual(await get("?view=stats&stage=national"),{players:[],teams:[],thresholds});
   f.schools[0].region="West"; f.schools[0].division="II";
   assert.equal((await get()).home.region,"South");
   assert.equal((await get()).home.division,"Division I");
@@ -502,4 +505,36 @@ test("season generation and manual closure are restricted to leadership",async()
   assert.equal((await f.request("competition",{...body,action:"close",week:0})).status,400);
   assert.equal((await f.request("competition",{...body,action:"close",week:1})).status,200);
   assert.ok(f.calls.includes("close_competition_week"));
+});
+
+test("approved role scopes expose only their dashboard functions and require leadership for sanctions",async()=>{
+  const f=fixture({competition:{tables:{competition_seasons:{season:1,closed_week:0},competition_games:[]}}});
+  const admin={isStaff:true,roleIds:["1581106144179523594"]};
+  const statistician={isStaff:true,roleIds:["1581106210990587945"]};
+  const ref={isStaff:true,roleIds:["1581106161921556480"]};
+  const mod={isStaff:true,roleIds:["1581106149711941782"]};
+  const trial={isStaff:true,roleIds:["1581106150848466984"]};
+  const support={isStaff:true,roleIds:["1581106151674744854"]};
+  const rule=(action,extra={})=>f.request("staff/rules",{action,evidence:"Test evidence",id,...extra});
+  f.grant(admin);
+  assert.equal((await f.request("staff/management")).status,200);
+  assert.equal((await f.request("competition",{action:"extend",season:1,week:1,until:"2027-01-01T01:00:00Z",reason:"Weather"})).status,200);
+  assert.equal((await f.request("competition",{action:"assignPlayoffs",season:1})).status,403);
+  f.grant(statistician);
+  assert.equal((await f.request("staff/management")).status,403);
+  assert.equal((await f.request("results",{action:"review"})).status,200);
+  assert.equal((await rule("create",{kind:"correction",game:id})).status,200);
+  assert.equal((await rule("create",{kind:"integrity",player:id})).status,403);
+  assert.equal((await rule("award",{season:1,week:0,category:"MVP",slot:1,player:id})).status,200);
+  assert.equal((await rule("restrict",{until:"2027-01-01T01:00:00Z"})).status,403);
+  f.grant(ref);
+  assert.equal((await f.request("results",{action:"review"})).status,403);
+  assert.equal((await rule("create",{kind:"incident",game:id})).status,200);
+  f.grant(mod);assert.equal((await rule("create",{kind:"integrity",player:id})).status,200);
+  f.grant(trial);assert.equal((await rule("create",{kind:"integrity",player:id})).status,403);
+  assert.equal((await rule("create",{kind:"moderation",player:id})).status,200);
+  f.grant(support);assert.equal((await rule("create",{kind:"support"})).status,200);
+  assert.equal((await rule("suspend",{games:3})).status,403);
+  f.grant(leader);assert.equal((await rule("restrict",{until:"2027-01-01T01:00:00Z"})).status,200);
+  assert.ok(f.calls.includes("staff_case_command"));
 });

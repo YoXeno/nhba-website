@@ -45,24 +45,28 @@ export function useRankings(limit = 32): Feed<Ranking> {
   return feed;
 }
 
-export function usePublishedField(region:string,division:string) {
+export function usePublishedField(region:string,division:string,regional=false) {
   const feed = useRankings();
-  return project(feed,rows=>rows.filter(r=>(region==="All regions" || r.region===region)
-    && (division==="All divisions" || r.division===division)));
+  return project(feed,rows=>{
+    const filtered=rows.filter(r=>(region==="All regions" || r.region===region) && (division==="All divisions" || r.division===division));
+    if (!regional || region==="All regions") return filtered;
+    return filtered.map(r=>({...r,position:(division==="All divisions" ? r.regionRank : r.regionalDivisionRank) ?? r.position,record:r.regionalRecord ?? r.record}))
+      .sort((a,b)=>a.position-b.position);
+  });
 }
 
 export default function Published() {
   const [region,setRegion]=useState("All regions");
   const [division,setDivision]=useState("All divisions");
-  const feed = usePublishedField(region,division);
+  const feed = usePublishedField(region,division,true);
   return <>
     {feed.status==="ready" && <section>
       <div className="league-controls">
         <FieldSelect label="Region" options={["All regions",...regions]} value={region} onChange={setRegion} />
         <FieldSelect label="Division" options={divisions} value={division} onChange={setDivision} />
       </div>
-      <p className="league-copy">Ranks and records come from the latest published national release. Filters preserve national positions.</p>
+      <p className="league-copy">{region==="All regions" ? "National ranks follow published Elo and the approved tiebreakers." : "Regional standings use weighted regular-season win percentage. Division II wins against Division I count 1.25; losses count 0.75. Records remain unweighted."}</p>
     </section>}
-    <Rankings feed={feed} pending={<SchoolBrowser rankings />} />
+    <Rankings feed={feed} regional={region!=="All regions"} pending={<SchoolBrowser rankings />} />
   </>;
 }

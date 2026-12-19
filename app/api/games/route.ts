@@ -1,5 +1,6 @@
 import { games, seasons, statistics, summary, validSlug } from "@/lib/results/public";
 import { failure, reply } from "@/lib/results/http";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
@@ -20,7 +21,11 @@ export async function GET(request: Request) {
     }
     const { season, items } = await games({stats,season:selectedSeason === null ? undefined : Number(selectedSeason)});
     if (!season) return reply({season:null,items:[]});
-    if (stats) return reply({season,items:[statistics(items,params.get("region"),params.get("division"),stage)]});
+    if (stats) {
+      const {data,error}=await createAdminClient().from("stat_thresholds").select("fg_attempts,three_attempts,ft_attempts").single();
+      if (error) throw error;
+      return reply({season,items:[statistics(items,params.get("region"),params.get("division"),stage,data ?? undefined)]});
+    }
     return reply({season,items:items.filter(g=>!stage || g.stage===stage).map(summary)});
   } catch {
     return failure(503,"Competition unavailable.");
