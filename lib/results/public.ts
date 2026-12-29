@@ -127,14 +127,9 @@ export function career(items: Game[], slug: string) {
   return log.length ? { slug, username:log[0].line.username, log, totals:totals(log.map(entry=>entry.line)) } : null;
 }
 
-export type Thresholds={fg_attempts:number|null;three_attempts:number|null;ft_attempts:number|null};
-export function statistics(items: Game[], region: string | null, division: string | null, stage: string | null = null, thresholds:Thresholds={fg_attempts:null,three_attempts:null,ft_attempts:null}) {
+export function statistics(items: Game[], region: string | null, division: string | null, stage: string | null = null) {
   const teams = new Map<string,{ school:School; wins:number; losses:number; scored:number; allowed:number }>();
   const players = new Map<string,{ slug:string; displayName:string; school:School; lines:AppearanceLine[] }>();
-  const regular = new Map<string,number>();
-  for (const game of items) if (game.stage==="regular") for (const line of game.score?.lines ?? []) {
-    if (line.participated) regular.set(line.player,(regular.get(line.player)??0)+1);
-  }
   for (const g of items) {
     const score = g.score;
     if (!score || (stage && g.stage !== stage)) continue;
@@ -149,7 +144,7 @@ export function statistics(items: Game[], region: string | null, division: strin
       else team.losses++;
       teams.set(school.slug,team);
       for (const line of score.lines) {
-        if (line.side !== side) continue;
+        if (line.side !== side || !line.participated) continue;
         // Newest outing supplies the historical school and username.
         const player = players.get(line.player) ?? {
           slug:line.player, displayName:line.username, school, lines:[] as AppearanceLine[],
@@ -161,8 +156,7 @@ export function statistics(items: Game[], region: string | null, division: strin
   }
   return {
     teams:Array.from(teams.values()),
-    players:Array.from(players.values(),({lines,...profile})=>({...profile,regularAppearances:regular.get(profile.slug)??0, totals:totals(lines)})),
-    thresholds,
+    players:Array.from(players.values(),({lines,...profile})=>({...profile, totals:totals(lines)})),
   };
 }
 export type StatisticsData = ReturnType<typeof statistics>;

@@ -20,13 +20,15 @@ test("approved standings, complete fixed postseason, historic correction hold, a
   const assign=(who=leader,n=1)=>one(`select assign_playoffs($1,${auth(n)},1)`,[who]);
   const official={home:30,away:0,kind:"forfeit",mercy:false,lines:[]};
   let appearances=0;
+  let seventhGame;
   for(let week=1;week<=14;week++) {
     const played=(await one("select id,home,away from competition_games where season=1 and week=$1 and home=$2",[week,school]));
     if(played) {
       appearances++;
+      if(appearances===7) seventhGame=played.id;
       const line={...data("Star"),player:star,side:"home"};
       if(appearances<7){line.FreeThrowsMade=30;line.FreeThrowsAttempted=30;}
-      const result={...official,kind:"played",lines:[line],...(appearances===7?{participants:[star]}:{})};
+      const result={...official,kind:"played",lines:[line]};
       await one("update competition_games set state='verified',completed_at=now(),result=$2 where id=$1",[played.id,result]);
     }
     await one("update competition_games set state='forfeited',completed_at=now(),result=$2 where season=1 and week=$1 and result is null",[week,official]);
@@ -40,8 +42,12 @@ test("approved standings, complete fixed postseason, historic correction hold, a
   const equal=release.standings.map(r=>({...r,rating:1500}));
   const {r:ranks}=await one("select rank_release_entries(1,14,$1) r",[JSON.stringify(equal)]);
   assert.ok(ranks.every((r,i)=>i===0 || r.differential<=ranks[i-1].differential));
+  const selectMvp=()=>one(`select select_league_award($1,${auth(6)},1,0,'MVP',1,$2,'Verified season selection')`,[statistician,star]);
+  assert.equal((await one("select regular_appearances(1,$1) n",[star])).n,6);
+  await assert.rejects(selectMvp(),/award_ineligible/);
+  await one("update competition_games set result=result || $2::jsonb where id=$1",[seventhGame,{participants:[star]}]);
   assert.equal((await one("select regular_appearances(1,$1) n",[star])).n,7);
-  await one(`select select_league_award($1,${auth(6)},1,0,'MVP',1,$2,'Verified season selection')`,[statistician,star]);
+  await selectMvp();
   assert.equal((await one("select published_awards(1) a")).a[0].player,star);
   assert.equal((await one("select published_records(1,'Points',null) a")).a[0].player,star);
   await assert.rejects(one(`select select_league_award($1,${auth(5)},1,0,'MVP',1,$2,'No authority')`,[referee,star]),{code:"42501"});
@@ -83,7 +89,7 @@ test("approved standings, complete fixed postseason, historic correction hold, a
   assert.equal((await one("select count(*)::int n from league_controls where enabled")).n,0);
 });
 
-test("Chicago deadlines, scoped staff cases, audited temporary restrictions and attempt cutoffs",async t=>{
+test("Chicago deadlines, scoped staff cases, audited temporary restrictions and retired attempt cutoffs",async t=>{
   const db=await database();t.after(()=>db.close());await fixture(db,8);const one=row(db);
   assert.match((await one("select chicago_deadline('2026-12-20')::text d")).d,/2026-12-21 05:00:00/);
   assert.match((await one("select chicago_deadline('2026-07-19')::text d")).d,/2026-07-20 04:00:00/);
@@ -114,10 +120,8 @@ test("Chicago deadlines, scoped staff cases, audited temporary restrictions and 
   await one(`select record_link_alert(${auth(8)},'duplicate')`);await one(`select record_link_alert(${auth(8)},'duplicate')`);
   assert.equal((await one("select count(*)::int n from league_cases where evidence='Verified Roblox account already linked'")).n,1);
   assert.equal((await one("select player_restricted($1) ok",[player])).ok,false);
-  assert.equal((await one("select fg_attempts from stat_thresholds")).fg_attempts,null);
-  await assert.rejects(one(`select set_stat_thresholds($1,${auth(6)},10,5,5,'Review')`,[statistician]),{code:"42501"});
-  await one(`select set_stat_thresholds($1,${auth(1)},10,5,5,'Synthetic cutoff test')`,[leader]);
-  assert.equal((await one("select fg_attempts from stat_thresholds")).fg_attempts,10);
+  assert.equal((await one("select to_regclass('public.stat_thresholds') config")).config,null);
+  await assert.rejects(one(`select set_stat_thresholds($1,${auth(1)},70,28,14,'Obsolete cutoffs')`,[leader]),{code:"42883"});
   assert.equal((await one("select line_appearance($1,'{}') ok",[{player,...data("Zero")}])).ok,false);
   assert.equal((await one("select line_appearance($1,$2) ok",[{player,...data("Zero")},{participants:[player]}])).ok,true);
   await db.exec("reset role; set role authenticated");

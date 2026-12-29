@@ -415,8 +415,7 @@ test("public games hide submissions, aggregate approved lines and replace correc
     tipoff:"2026-01-01T00:00:00Z", completed_at:"2026-01-02T01:00:00Z", candidate:"secret", roster:"secret",
     result:{ home:3, away:2, lines:[line], kind:"played" } };
   const membership=Array.from({length:32},(_,i)=>({season:1,school:String(i),competition_region:"South",competition_division:i?"II":"I"}));
-  const thresholds={fg_attempts:1,three_attempts:1,ft_attempts:1};
-  const f=fixture({competition:{tables:{competition_games:[row], competition_seasons:season,season_teams:membership,stat_thresholds:thresholds}}});
+  const f=fixture({competition:{tables:{competition_games:[row], competition_seasons:season,season_teams:membership}}});
   f.schools.forEach((s,i)=>Object.assign(s,{slug:"s"+i,region:"South",division:i?"II":"I"}));
   const get = async (suffix="") => {
     const response = await f.load("@/app/api/games/route").GET(new Request(origin+"/api/games"+suffix));
@@ -430,7 +429,7 @@ test("public games hide submissions, aggregate approved lines and replace correc
   for (const state of ["playing","pending","disputed","rejected"]) {
     row.state=state;
     assert.equal((await get()).score,null);
-    assert.deepEqual(await stats(),{players:[],teams:[],thresholds});
+    assert.deepEqual(await stats(),{players:[],teams:[]});
   }
   row.state="verified";
   assert.equal((await get()).score.lines,undefined);
@@ -441,18 +440,34 @@ test("public games hide submissions, aggregate approved lines and replace correc
   assert.equal(data.teams[0].wins,1);
   assert.equal(leaders(data,true,"FG%")[0].value,50);
   assert.equal(leaders(data,true,"3P%")[0].value,50);
-  assert.deepEqual(leaders(data,true,"Points per game"),[]);
-  data.players[0].regularAppearances=7;
+  for (const category of ["Points per game","Rebounds per game","Assists per game","FG%","3P%","FT%"]) {
+    assert.equal(leaders(data,true,category)[0].games,1);
+  }
+  assert.equal(leaders(data,true,"FG%")[0].attempts,2);
+  assert.equal(leaders(data,true,"Rebounds per game")[0].value,0);
+  assert.equal(leaders(data,true,"Assists per game")[0].value,0);
   assert.equal(leaders(data,true,"Points per game")[0].value,3);
   assert.equal(leaders(data,true,"Box-score appearances")[0].value,1);
   assert.deepEqual(leaders(data,true,"Assist / turnover ratio"),[]);
-  assert.deepEqual(leaders(data,true,"FT%"),[]);
+  assert.deepEqual(leaders(data,true,"FT%")[0],{id,name:"TestGuard",value:null,attempts:0,games:1,position:null,unit:"%"});
   assert.equal(leaders(data,false,"Win Percentage")[0].value,100);
   assert.equal(leaders(data,false,"Point Differential")[1].value,-1);
   data.players.push({...data.players[0],slug:"another"});
   assert.deepEqual(leaders(data,true,"Points").map(row=>row.position),[1,1]);
   assert.equal((await get("?view=stats&division=Division+II")).players.length,0);
-  assert.deepEqual(await get("?view=stats&stage=national"),{players:[],teams:[],thresholds});
+  assert.deepEqual(await get("?view=stats&stage=national"),{players:[],teams:[]});
+  row.stage="regional";
+  const zero={...Object.fromEntries(fields.map(k=>[k,0])),side:"home",player:"zero",username:"Zero"};
+  row.result.lines.push(zero,{...zero,player:"miss",username:"Miss",FreeThrowsAttempted:1});
+  const playoff=await get("?view=stats&stage=regional");
+  assert.equal(playoff.players.length,2);
+  assert.equal(leaders(playoff,true,"Points per game")[0].value,3);
+  assert.deepEqual(leaders(playoff,true,"FT%").map(r=>[r.value,r.attempts,r.position]),[[0,1,1],[null,0,null]]);
+  row.result.participants=[zero.player];
+  assert.equal((await stats()).players.length,3);
+  assert.equal(leaders(await stats(),true,"Points per game").find(r=>r.id==="zero").value,0);
+  row.result.lines=[line];
+  row.stage="regular";
   f.schools[0].region="West"; f.schools[0].division="II";
   assert.equal((await get()).home.region,"South");
   assert.equal((await get()).home.division,"Division I");
@@ -536,5 +551,7 @@ test("approved role scopes expose only their dashboard functions and require lea
   f.grant(support);assert.equal((await rule("create",{kind:"support"})).status,200);
   assert.equal((await rule("suspend",{games:3})).status,403);
   f.grant(leader);assert.equal((await rule("restrict",{until:"2027-01-01T01:00:00Z"})).status,200);
+  assert.equal((await rule("thresholds",{fg:70,three:28,ft:14})).status,400);
+  assert.ok(!f.calls.includes("set_stat_thresholds"));
   assert.ok(f.calls.includes("staff_case_command"));
 });

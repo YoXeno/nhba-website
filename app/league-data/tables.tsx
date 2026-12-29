@@ -20,6 +20,8 @@ export type Statistic = {
   name: string;
   value: number | null;
   unit: string;
+  games?: number;
+  attempts?: number;
 };
 
 export function Rankings({ feed, pending, compact = false, regional = false }: FeedProps<Ranking> & { compact?: boolean; regional?:boolean }) {
@@ -61,22 +63,31 @@ export function Statistics({ feed, pending, category, subject }: FeedProps<Stati
   return (
     <FeedPanel feed={feed} pending={pending} label="statistics" empty="No verified statistics in this view.">
       {(rows) => (
-        <table className="feed-table">
-          <caption className="sr-only">{subject} leaderboard · {category}</caption>
-          <thead>
-            <tr><th scope="col">Rank</th><th scope="col">{subject}</th><th scope="col">{category}</th></tr>
-          </thead>
-          <tbody>
-            {rows.map(({ id, name, position, value, unit }) => (
-              <tr key={id}>
-                <td>{position ?? "—"}</td>
-                <th scope="row"><Link className="feed-school" prefetch={false}
-                  href={(subject==="Player" ? "/players/" : "/schools/")+encodeURIComponent(id)}>{name}</Link></th>
-                <td>{value == null ? "—" : <>{value}{unit && unit !== "%" ? " " : ""}{unit}</>}</td>
+        <div className="overflow-x-auto">
+          <table className="feed-table">
+            <caption className="sr-only">{subject} leaderboard · {category}</caption>
+            <thead>
+              <tr>
+                <th scope="col">Rank</th><th scope="col">{subject}</th>
+                {rows[0].games !== undefined && <th scope="col">Games played</th>}
+                {rows[0].attempts !== undefined && <th scope="col">Attempts</th>}
+                <th scope="col">{category}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map(({ id, name, position, value, unit, games, attempts }) => (
+                <tr key={id}>
+                  <td>{position ?? "—"}</td>
+                  <th scope="row"><Link className="feed-school" prefetch={false}
+                    href={(subject==="Player" ? "/players/" : "/schools/")+encodeURIComponent(id)}>{name}</Link></th>
+                  {games !== undefined && <td>{games}</td>}
+                  {attempts !== undefined && <td>{attempts}</td>}
+                  <td>{value == null ? "N/A" : <>{value}{unit && unit !== "%" ? " " : ""}{unit}</>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </FeedPanel>
   );

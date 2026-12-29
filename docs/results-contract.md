@@ -24,7 +24,7 @@ Leadership can perform these actions from **Game reports** in `/staff`. The curr
 
 `GET /api/rankings?scope=national` returns the release and national ordering with raw records, weighted regional results and regional/division positions. Equal ratings use point differential, wins, points scored, fewest points allowed, then opening order. Only closed weeks are published. A disputed week and later releases are withheld. Corrections rebuild the public values while preserving the actual opening tiers for SOS. Internal Elo remains unrounded.
 
-The schedule, school profiles and homepage use `GET /api/games` for the active season and published scores. Game detail uses `GET /api/games?game=<uuid>` and includes approved box-score lines. Statistics include validated appearances, regular-season eligibility and configurable shooting attempt cutoffs, with region, division, season and stage filters. Region and division filters use captured season membership. The championships page follows the fixed, staff-assigned playoff path and holds inconsistent advancement. Leadership uses `assignPlayoffs`, `resolveDoubleForfeit` and `archive` on `/api/competition`. `/api/awards` exposes eligible staff-selected honors and verified records. `GET /api/games?view=seasons` lists seasons and archival status, and `GET /api/games?season=<number>` reads a selected season.
+The schedule, school profiles and homepage use `GET /api/games` for the active season and published scores. Game detail uses `GET /api/games?game=<uuid>` and includes approved box-score lines. GET /api/games?view=stats returns player totals from the first verified appearance with region, division, season and stage filters. The leaderboard uses appearances in that view for averages and displays shooting attempts alongside each percentage. Zero attempts yield unranked N/A. The seven-game minimum applies to individual regular-season awards. Region and division filters use captured season membership. The championships page follows the fixed, staff-assigned playoff path and holds inconsistent advancement. Leadership uses `assignPlayoffs`, `resolveDoubleForfeit` and `archive` on `/api/competition`. `/api/awards` exposes eligible staff-selected honors and verified records. `GET /api/games?view=seasons` lists seasons and archival status, and `GET /api/games?season=<number>` reads a selected season.
 
 ## Result actions
 
@@ -40,7 +40,7 @@ POST to `/api/results` with a game UUID in `game` and `action: "context"` to obt
 
 ## Integration limits
 
-Interrupted export semantics still require a real anonymized sample. Shooting percentage attempt floors remain configurable and awaiting numeric approval. OAuth and the authenticated preview rehearsal are pending. Reconcile hosted migration history before an authorized production rollout. Run `npm run check` for isolated tests, including `scripts/check-owner-rules.mjs`.
+Interrupted export semantics still require a real anonymized sample. OAuth and the authenticated preview rehearsal are pending. Reconcile hosted migration history before an authorized production rollout. Run `npm run check` for isolated tests, including `scripts/check-owner-rules.mjs`.
 
 ## Local regression checks
 

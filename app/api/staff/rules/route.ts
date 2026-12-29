@@ -9,7 +9,7 @@ export async function POST(request:Request) {
   return authorizedPost(request,async(admin,actor,body,access)=>{
     if (!access.isStaff) return failure(403,"Staff required.");
     const args={p_access:rpcAccess(access),p_actor:actor};
-    const {action,kind,id,game,player,evidence,until,season,week,category,slot,fg,three,ft,games}=body;
+    const {action,kind,id,game,player,evidence,until,season,week,category,slot,games}=body;
     const reason=typeof evidence==="string" && evidence.trim().length>0 && evidence.length<=1500 ? evidence.trim() : null;
     const uuid=(v:unknown)=>typeof v==="string" && validSlug.test(v);
     const positive=(v:unknown)=>typeof v==="number" && Number.isSafeInteger(v) && v>0;
@@ -17,8 +17,7 @@ export async function POST(request:Request) {
     if (action==="list") {
       const {data,error}=await admin.rpc("staff_case_command",{...args,p_action:"list"});
       if(error) return databaseError(error);
-      const thresholds=access.isLeadership ? await admin.from("stat_thresholds").select("fg_attempts,three_attempts,ft_attempts").single() : null;
-      return reply({items:data,thresholds:thresholds?.error ? null : thresholds?.data??null});
+      return reply({items:data});
     }
     if (!reason) return failure(400,"Provide documented evidence or a decision reason.");
     if (["create","resolve","restrict","lift","suspend"].includes(String(action))) {
@@ -37,10 +36,6 @@ export async function POST(request:Request) {
       return error ? databaseError(error) : reply({ok:true});
     }
     if (!access.isLeadership) return failure(403,"Leadership required.");
-    if (action==="thresholds" && [fg,three,ft].every(v=>v===null || positive(v))) {
-      const {error}=await admin.rpc("set_stat_thresholds",{...args,p_fg:fg,p_three:three,p_ft:ft,p_reason:reason});
-      return error ? databaseError(error) : reply({ok:true});
-    }
     if (action==="transferException" && positive(season) && uuid(player)) {
       const {error}=await admin.rpc("approve_transfer_exception",{...args,p_season:season,p_player:player,p_reason:reason});
       return error ? databaseError(error) : reply({ok:true});

@@ -16,6 +16,7 @@ const pending = [
   "20261219052800_result_rules.sql",
   "20261219052900_roster_windows.sql",
   "20261219055000_archive_protest_window.sql",
+  "20261226090000_remove_stat_thresholds.sql",
 ];
 
 test("upgrade from registration safety preserves existing records and saves all 32 mappings atomically", async t => {

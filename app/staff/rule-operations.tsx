@@ -16,11 +16,10 @@ export default function RuleOperations({kinds,leadership,awards,support}:Props) 
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
   const [revision,setRevision]=useState(0);
-  const [thresholds,setThresholds]=useState<{fg_attempts:number|null;three_attempts:number|null;ft_attempts:number|null}|null>(null);
   useEffect(()=>{
     const controller=new AbortController();
     fetch("/api/staff/rules",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"list"}),signal:controller.signal,cache:"no-store"})
-      .then(async res=>{if(!res.ok)throw Error();const data=await res.json();if(!Array.isArray(data.items))throw Error();if(!controller.signal.aborted){setCases(data.items);setThresholds(data.thresholds??null);}})
+      .then(async res=>{if(!res.ok)throw Error();const data=await res.json();if(!Array.isArray(data.items))throw Error();if(!controller.signal.aborted)setCases(data.items);})
       .catch(()=>{if(!controller.signal.aborted){setCases(undefined);setMessage("Private review queue unavailable. Refresh before taking action.");}});
     return ()=>controller.abort();
   },[revision]);
@@ -82,17 +81,12 @@ export default function RuleOperations({kinds,leadership,awards,support}:Props) 
         <label>Selection rationale<textarea className={input} name="evidence" required maxLength={1500}/></label>
         <button className={button} disabled={busy}>Publish selection</button>
       </form>}
-      {leadership && <>
-        <form className={card} key={"thresholds-"+revision+JSON.stringify(thresholds)} onSubmit={e=>{e.preventDefault();const data=new FormData(e.currentTarget);const number=(name:string)=>data.get(name) ? Number(data.get(name)) : null;if(window.confirm("Save these league-approved attempt minimums?"))void send({action:"thresholds",fg:number("fg"),three:number("three"),ft:number("ft"),evidence:data.get("evidence")});}}>
-          <h3 className="text-lg font-bold">Shooting minimum attempts</h3><p className="text-sm text-slate-300">Leave an unapproved cutoff blank to withhold that percentage leaderboard.</p>
-          {thresholds ? <><label>FG attempts<input type="number" min={1} name="fg" defaultValue={thresholds.fg_attempts??""} className={input}/></label><label>3PT attempts<input type="number" min={1} name="three" defaultValue={thresholds.three_attempts??""} className={input}/></label><label>FT attempts<input type="number" min={1} name="ft" defaultValue={thresholds.ft_attempts??""} className={input}/></label>
-          <label>Approval evidence<textarea name="evidence" required maxLength={1500} className={input}/></label><button className={button} disabled={busy}>Save minimums</button></> : <p>Current minimums unavailable.</p>}
-        </form>
+      {leadership &&
         <form className={card} onSubmit={e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.currentTarget));if(window.confirm("Authorize one additional regular-season transfer?"))void send({...data,action:"transferException",season:Number(data.season)});}}>
           <h3 className="text-lg font-bold">Transfer exception</h3><p className="text-sm text-slate-300">An extra transfer remains subject to the regular-season deadline and league controls.</p>
           <label>Season<input className={input} name="season" type="number" min={1} required/></label><label>Player profile ID<input className={input} name="player" required/></label><label>Decision evidence<textarea className={input} name="evidence" maxLength={1500} required/></label><button className={button} disabled={busy}>Approve exception</button>
         </form>
-      </>}
+      }
     </div>
   </section>;
 }
