@@ -19,6 +19,7 @@ export default function RankingsPage() {
             <p className="league-copy mt-2">
               Season 1 starts at 1,500 Elo. Each verified game uses a K-factor of 40, including postseason games.
               Rankings update when the competition week closes. The opening ranks determine upset bonuses of 50, 75 or 100 Elo for beating a team one, two or three tiers higher.
+              Equal Elo uses point differential, wins, points scored, fewest points allowed, then the persisted opening rank.
             </p>
           </div>
           <div>

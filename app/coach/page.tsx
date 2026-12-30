@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { getPortalAccess } from "@/lib/portal-access";
 import CoachRosterPanel from "./roster-panel";
+import GameReports from "./game-reports";
 
 export const instant = false;
 
@@ -25,12 +26,6 @@ export default async function CoachPage() {
     );
   }
 
-  const sections = [
-    ["Schedule", "View your school's weekly matchups."],
-    ["Game Submissions", "Submit official game results and statistics."],
-    ["Team Statistics", "Review player and team performance."],
-  ];
-
   return (
     <main className="min-h-screen bg-[#080d18] px-5 py-12 text-white">
       <div className="mx-auto max-w-7xl">
@@ -43,17 +38,7 @@ export default async function CoachPage() {
 
         <CoachRosterPanel key={access.school} school={access.school} />
 
-        <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {sections.map(([title, description]) => (
-            <div key={title} className="rounded-2xl border border-white/10 bg-[#101827] p-6">
-              <h2 className="text-xl font-bold">{title}</h2>
-              <p className="mt-3 text-sm leading-6 text-gray-400">{description}</p>
-              <p className="mt-5 text-xs font-bold uppercase tracking-wider text-gray-500">
-                Coaching tools coming next
-              </p>
-            </div>
-          ))}
-        </div>
+        <GameReports key={"reports:" + access.school} school={access.school} />
 
         <Link href="/" className="mt-10 inline-block text-sm text-gray-400 hover:text-white">
           ← Return to NHBA

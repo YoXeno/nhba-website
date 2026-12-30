@@ -79,9 +79,10 @@ test("profiles and school rosters show only public fields and the requested scho
 });
 
 test("leaderboards distinguish zero from missing values and announce the category", () => {
-  const row = { id: "first", name: "Entry", position: null, value: 0, unit: "%" };
-  const rows = ready(row, { ...row, id: "second", value: null });
+  const row = { id: "first", name: "Entry", position: 1, value: 0, unit: "%", games: 1, attempts: 1 };
+  const rows = ready(row, { ...row, id: "second", position: null, attempts: 0, value: null });
   const table = render(Statistics, rows, { subject: "Player", category: "Percentage" });
   assert.match(table, /Player leaderboard.*Percentage/);
-  assert.match(table, /<td>0%<\/td>.*<td>—<\/td><\/tr>/);
+  assert.match(table, /Games played.*Attempts/);
+  assert.match(table, /<td>1<\/td><td>1<\/td><td>0%<\/td>.*<td>—<\/td>.*<td>1<\/td><td>0<\/td><td>N\/A<\/td>/);
 });

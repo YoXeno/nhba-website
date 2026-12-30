@@ -6,6 +6,10 @@ import { Suspense, useEffect, useState } from "react";
 import { EmptyPanel, LeaguePage } from "../../league-ui";
 import type { Feed, PublicSchool } from "../../league-data/feed";
 import { SchoolRoster, type PublicPlayer } from "../../league-data/players";
+import { Schedule, Scores } from "../../league-data/games";
+import { project, scores, useGames } from "../../league-data/live";
+import { Rankings } from "../../league-data/tables";
+import { useRankings } from "../../rankings/published";
 import { SchoolError, SchoolLoading } from "../school-states";
 import { locationOf, useSchools } from "../use-schools";
 
@@ -71,6 +75,36 @@ function PublishedRoster({ school }: { school: PublicSchool }) {
   );
 }
 
+function SchoolCompetition({school}:{school:PublicSchool}) {
+  const games = useGames();
+  const rankings = useRankings();
+  const own = project(games,items=>items.filter(g=>g.home.slug===school.slug || g.away.slug===school.slug));
+  const upcoming = project(own,items=>items.filter(g=>!g.score).sort((a,b)=>a.round-b.round));
+  const results = project(own,items=>scores(items));
+  const record = project(rankings,items=>items.filter(r=>r.school.slug===school.slug));
+  return <section aria-labelledby="team-overview" className="space-y-5">
+    <h2 className="league-heading" id="team-overview">Team overview</h2>
+    <section className="league-block min-w-0">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <h3 className="eyebrow">Published weekly record and Elo</h3>
+        <Link className="text-link" href="/rankings">View rankings ↗</Link>
+      </div>
+      <Rankings feed={record} pending={<p className="league-copy">Weekly rankings are pending publication.</p>} />
+    </section>
+    <section className="space-y-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <h3 className="league-heading">Assigned matchups</h3>
+        <Link className="text-link" href="/schedule">League schedule ↗</Link>
+      </div>
+      <Schedule feed={upcoming} pending={<EmptyPanel title="School matchups pending">Assigned games will appear when the season schedule is published.</EmptyPanel>} />
+    </section>
+    <section className="space-y-3">
+      <h3 className="league-heading">Official results</h3>
+      <Scores feed={results} pending={<EmptyPanel title="No verified results">Approved scores will appear here.</EmptyPanel>} />
+    </section>
+  </section>;
+}
+
 function SchoolProfile() {
   const { slug } = useParams<{ slug: string }>();
   const { status, schools, retry } = useSchools();
@@ -96,21 +130,7 @@ function SchoolProfile() {
       back={back}
     >
       <PublishedRoster key={school.slug} school={school} />
-      <section aria-labelledby="team-overview">
-        <h2 className="league-heading" id="team-overview">Team overview</h2>
-        <div className="league-grid mt-5">
-          {[
-            ["Schedule", "School matchups are pending publication.", "/schedule", "League schedule"],
-            ["Season record", "Verified results and ratings aren’t available here yet.", "/rankings", "View rankings"],
-          ].map(([title, detail, href, action]) => (
-            <article className="league-block flex flex-col items-start" key={title}>
-              <h3 className="eyebrow">{title}</h3>
-              <p className="league-copy mt-3">{detail}</p>
-              <Link className="text-link" href={href}>{action}<span aria-hidden="true">↗</span></Link>
-            </article>
-          ))}
-        </div>
-      </section>
+      <SchoolCompetition school={school} />
       <section className="border-t border-white/10 pt-6">
         <h2 className="league-heading">Regional competition</h2>
         <p className="league-copy mt-2 max-w-2xl">

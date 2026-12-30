@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ChoiceGroup, EmptyPanel, FieldSelect, LeaguePage } from "../league-ui";
+import { usePublicFeed,useSeasons } from "../league-data/live";
 
 const awards = [
   {
@@ -80,6 +81,19 @@ export default function AwardsPage() {
   const [section, setSection] = useState("Awards");
   const [season, setSeason] = useState("Season 1");
   const [record, setRecord] = useState("Points");
+  const [stage,setStage]=useState("All stages");
+  const seasons=useSeasons();
+  const feed=usePublicFeed<{category:string;week:number;slot:number;player:string;name:string}>("/api/awards?season="+Number(season.replace("Season ","")));
+  const selections=feed.status==="ready" ? feed.items : [];
+  const recordParams=new URLSearchParams({season:String(Number(season.replace("Season ",""))),record});
+  if(stage!=="All stages"&&record!=="Career Scoring")recordParams.set("stage",stage);
+  const records=usePublicFeed<{player:string;name:string;game:string|null;value:number;position:number}>("/api/awards?"+recordParams);
+  function recipients(category:string) {
+    const selected=selections.filter(a=>a.category===category);
+    return selected.length ? <ul className="mt-3 space-y-1">{selected.map(a=><li key={a.week+":"+a.slot}>
+      {a.week>0 && `Week ${a.week} · `}<Link className="text-link" href={"/players/"+a.player}>{a.name}</Link>
+    </li>)}</ul> : <p className="league-copy mt-2">Selection pending.</p>;
+  }
 
   return (
     <LeaguePage
@@ -94,11 +108,13 @@ export default function AwardsPage() {
           value={section}
           onChange={setSection}
         />
-        <FieldSelect label="Season" options={["Season 1"]} value={season} onChange={setSeason} />
+        <FieldSelect label="Season" options={seasons.status==="ready" && seasons.items.length ? seasons.items.map(s=>"Season "+s.season) : ["Season 1"]} value={season} onChange={setSeason} />
         {section === "Records" && (
-          <FieldSelect label="Record category" options={recordCategories} value={record} onChange={setRecord} />
+          <><FieldSelect label="Record category" options={recordCategories} value={record} onChange={setRecord} />
+          {record!=="Career Scoring" && <FieldSelect label="Stage" options={["All stages","regular","regional","national"]} value={stage} onChange={setStage}/>}</>
         )}
       </div>
+      {feed.status==="error" && <p role="alert" className="league-copy">Award selections unavailable. <button className="text-link" onClick={feed.retry}>Try again</button></p>}
 
       {section === "Awards" && (
         <section aria-labelledby="awards-title">
@@ -118,16 +134,18 @@ export default function AwardsPage() {
                 <p className="eyebrow">{award.abbreviation}</p>
                 <h3 className="mt-2 text-xl leading-tight font-extrabold tracking-tight">{award.name}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-slate-300">{award.description}</p>
+                {feed.status==="ready" && recipients(award.abbreviation)}
               </li>
             ))}
           </ul>
+          <section className="league-block mt-5"><h3 className="league-heading">Player of the Week</h3>{recipients("Player of the Week")}</section>
         </section>
       )}
 
       {section === "All-NHBA Teams" && (
         <section aria-labelledby="teams-title">
           <h2 className="league-heading" id="teams-title">All-NHBA teams</h2>
-          <p className="league-copy">Selections for {season} are pending. Each team honors five players.</p>
+          <p className="league-copy">Each team honors five players selected using verified regular-season statistics.</p>
           <ul className="mt-5 grid gap-4 md:grid-cols-3">
             {allTeams.map((team, index) => (
               <li key={team} className="league-block">
@@ -138,6 +156,7 @@ export default function AwardsPage() {
                 <p className="mt-4 border-t border-white/10 pt-4 text-sm text-slate-300">
                   Two guards, two forwards and one center.
                 </p>
+                {recipients(team)}
               </li>
             ))}
           </ul>
@@ -145,9 +164,9 @@ export default function AwardsPage() {
       )}
 
       {section === "Records" && (
-        <EmptyPanel title={"Record book · " + record}>
-          No verified records for {season} are available here yet. The record book uses official game statistics.
-        </EmptyPanel>
+        <section aria-label="Verified record book"><h2 className="league-heading">Record book · {record}</h2>
+          {records.status==="error" ? <p role="alert">Records unavailable. <button className="text-link" onClick={records.retry}>Try again</button></p> : records.status==="loading" ? <p role="status">Loading records…</p> : records.status==="ready" && records.items.length ? <ol className="mt-4 space-y-2">{records.items.map(r=><li key={r.player+":"+r.game} className="league-block flex flex-wrap justify-between gap-3"><span>{r.position}. <Link className="text-link" href={"/players/"+r.player}>{r.name}</Link></span><strong>{r.value}</strong>{r.game && <Link className="text-link" href={"/games/"+r.game}>Game center</Link>}</li>)}</ol> : <EmptyPanel title="Records pending">Verified records will appear after approved game statistics are available.</EmptyPanel>}
+        </section>
       )}
 
       <section className="border-t border-white/10 pt-6">

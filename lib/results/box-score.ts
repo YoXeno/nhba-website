@@ -13,6 +13,7 @@ export type Member = {
   roblox: string;
   side: Side;
   suspensions: string[];
+  restricted?: boolean;
 };
 export type Line = Pick<Member, "player" | "username" | "side"> & Stats;
 export type Snapshot = { home: string; away: string; roster: Member[] };
@@ -53,20 +54,53 @@ export function digest(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
+// Native Practical Basketball files contain username maps, without school,
+// score or timing metadata. Resolve names only within the saved tipoff roster.
+function nativeSegment(input: unknown, snapshot: Snapshot, first: number, count: number, seconds: number) {
+  const teams = object(input, ["Home","Away"]);
+  function team(side: Side) {
+    const rows = teams[side === "home" ? "Home" : "Away"];
+    check(rows && typeof rows === "object" && !Array.isArray(rows), "Expected player rows by username.");
+    const Players = Object.entries(rows).map(([name,value]) => {
+      const matches = snapshot.roster.filter(m=>m.username.toLowerCase() === name.toLowerCase());
+      check(matches.length === 1 && matches[0].side === side, "Unknown, ambiguous or incorrectly assigned username.");
+      const stats = readStats(object(value, fields));
+      return { RobloxUserId:matches[0].roblox, ...stats };
+    });
+    return { School:snapshot[side], Players, Score:Players.reduce((n,p)=>n+points(p),0) };
+  }
+  return { FirstQuarter:first, QuartersPlayed:count, QuarterSeconds:seconds, Home:team("home"), Away:team("away") };
+}
+
 // Only the server supplies the immutable tipoff roster. Never trust an upload's
 // player names, authorization flags, final score or eligibility decisions.
-export function combineExports(raw: unknown, snapshot: Snapshot) {
+export function combineExports(raw: unknown, snapshot: Snapshot, timing?: unknown) {
   check(Array.isArray(raw) && raw.length >= 1 && raw.length <= 4, "Supply one to four segment files.");
+  const native = timing === undefined ? null : object(timing,["quarterSeconds","segments"]);
+  const counts = native?.segments;
+  if (native) check(Array.isArray(counts) && counts.length === raw.length,"Provide the quarter count for every file.");
   const members = new Map(snapshot.roster.map(m => [m.roblox, m]));
   const combined = new Map<string, Line>();
   const violations = new Set<Side>();
   const inconclusive = new Set<string>();
   const hashes: string[] = [];
   let quarters = 0, duration = 0;
-  for (const file of raw) {
+  for (const [index,file] of raw.entries()) {
     check(typeof file === "string" && Buffer.byteLength(file) <= 65536, "Invalid segment file.");
     let input: unknown;
-    try { input = JSON.parse(file); } catch { throw new InvalidResult("Invalid segment JSON."); }
+    let keys = 0;
+    try {
+      input = JSON.parse(file, function (key,value) {
+        if (key && !Array.isArray(this)) keys++;
+        return value;
+      });
+    } catch { throw new InvalidResult("Invalid segment JSON."); }
+    // JSON.parse silently keeps only the last occurrence of a duplicate key.
+    const written = Array.from(file.matchAll(/"(?:[^"\\]|\\.)*"\s*(:?)/g)).filter(m=>m[1]).length;
+    check(keys === written, "Duplicate or empty JSON key.");
+    if (native && Array.isArray(counts)) {
+      input = nativeSegment(input,snapshot,quarters+1,integer(counts[index],1,4),integer(native.quarterSeconds,1,3600));
+    }
     const segment = object(input, ["FirstQuarter", "QuartersPlayed", "QuarterSeconds", "Home", "Away"]);
     check(integer(segment.FirstQuarter, 1, 4) === quarters + 1, "Segments must be consecutive from quarter one.");
     const count = integer(segment.QuartersPlayed, 1, 4 - quarters);
@@ -91,7 +125,7 @@ export function combineExports(raw: unknown, snapshot: Snapshot) {
         const stats = readStats(row);
         score += points(stats);
         canonical.push([member.roblox, stats]);
-        if (member.suspensions.length) {
+        if (member.suspensions.length || member.restricted) {
           if (fields.some(k => stats[k] !== 0)) violations.add(side);
           else inconclusive.add(member.player);
         }
@@ -117,7 +151,8 @@ export function combineExports(raw: unknown, snapshot: Snapshot) {
   const home = score("home"), away = score("away");
   const margin = Math.abs(home - away);
   return {
-    home, away, lines, quarters, duration, hashes, violations: [...violations],
+    home, away, lines, quarters, duration, hashes,
+    ...(native ? { segmentQuarters:counts } : {}), violations: [...violations],
     review: inconclusive.size > 0,
     complete: margin > 0 && (quarters === 4 || margin >= 30),
     mercyEligible: margin >= 30,

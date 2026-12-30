@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { FeedPanel, SchoolName, type FeedProps, type PublicSchool } from "./feed";
 
 export type PublicPlayer = {
@@ -15,7 +16,7 @@ export function PlayerProfile({ player }: { player: PublicPlayer }) {
         <span className="feed-number"><span className="sr-only">Jersey </span>#{player.jerseyNumber}</span>
       )}
       <div>
-        <h2>{player.displayName}</h2>
+        <h2><Link prefetch={false} href={"/players/"+encodeURIComponent(player.slug)}>{player.displayName}</Link></h2>
         {player.position && <p>{player.position}</p>}
         {player.school && <SchoolName school={player.school} />}
       </div>

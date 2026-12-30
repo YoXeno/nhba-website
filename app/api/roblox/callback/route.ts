@@ -154,6 +154,7 @@ export async function GET(request: Request) {
 
   const admin = createAdminClient();
   if (identity.roblox_user_id && identity.roblox_user_id !== robloxUserId) {
+    await admin.rpc("record_link_alert",{p_actor:user.id,p_kind:"mismatch"}).then(()=>undefined,()=>undefined);
     return redirectToRegister(origin, "link_conflict");
   }
   const now = new Date().toISOString();
@@ -172,7 +173,10 @@ export async function GET(request: Request) {
     ? link.eq("roblox_user_id", robloxUserId)
     : link.is("roblox_user_id", null))
     .eq("discord_user_id", identity.discord_user_id).select("auth_user_id").single();
-  if (linkError) return redirectToRegister(origin, linkError.code === "23505" ? "already_linked" : "link_failed");
+  if (linkError) {
+    if (linkError.code==="23505") await admin.rpc("record_link_alert",{p_actor:user.id,p_kind:"duplicate"}).then(()=>undefined,()=>undefined);
+    return redirectToRegister(origin, linkError.code === "23505" ? "already_linked" : "link_failed");
+  }
 
   const roleResult = await grantVerifiedPlayerRole(identity.discord_user_id);
   if (roleResult.ok) {

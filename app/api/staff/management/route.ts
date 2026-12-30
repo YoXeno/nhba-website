@@ -3,11 +3,12 @@ import { directoryUnavailable, getCoachDirectory, getPortalAccess, rpcAccess } f
 import { rosterMessage, RosterError } from "@/lib/roster/service";
 import { SchoolSyncError, syncSchools } from "@/lib/roster/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { hasCapability } from "@/lib/discord-policy";
 
 async function getAuthorizedStaff() {
   const access = await getPortalAccess();
 
-  if (!access.signedIn || !access.isStaff) {
+  if (!access.signedIn || !hasCapability(access,"administration")) {
     return { error: "Unauthorized", status: 403 as const };
   }
 
@@ -132,7 +133,7 @@ export async function POST(request: NextRequest) {
 
   const action = body?.action;
   if (typeof action !== "string") return NextResponse.json({ error: "Invalid action." }, { status: 400 });
-  if (["syncschools", "control", "set_school_active"].includes(action) && !access.isLeadership) {
+  if (["syncschools", "control", "set_school_active", "update_school"].includes(action) && !access.isLeadership) {
     return NextResponse.json({ error: "Leadership required." }, { status: 403 });
   }
   if (action === "syncschools") {

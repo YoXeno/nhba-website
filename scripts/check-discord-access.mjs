@@ -22,7 +22,7 @@ function fixture() {
     user: { id: "account", identities: [{ provider: "discord", id: actor }] },
     linked: true, scan: null, calls: 0, writeError: false,
     settings: { guild_id: guild, head_coach_role_id: head },
-    controls: [], controlsError: false, signings: [], applications: [],
+    controls: [], controlsError: false, signings: [], applications: [],rosterWindow:{recruitment:true,release:true},
     schools: Array.from({ length: 32 }, (_, i) => ({
       id: String(i + 1), division: i % 2 ? "II" : "I",
       name: "School " + (i+1), is_active: true, discord_role_id: [a,b][i] ?? null,
@@ -65,6 +65,7 @@ function fixture() {
       return query;
     },
     async rpc(name, args) {
+      if(name==="roster_window") return {data:state.rosterWindow[args.p_operation],error:null};
       assert.equal(name, "observe_head_coaches");
       if (state.writeError) return { error: {} };
       state.snapshots.push(args.p_coaches);
@@ -154,6 +155,7 @@ test("roster availability respects league, division and school closures independ
   await check(false, true);
   f.controls[0].enabled = true;
   await check(true, true);
+  f.rosterWindow.recruitment=false;await check(false,true);f.rosterWindow.recruitment=true;
   f.controls.push({ operation: "release", scope: "I", enabled: false });
   await check(true, false);
   f.controls[2].enabled = false;
@@ -179,14 +181,15 @@ test("a single authenticated session loses staff authority immediately on role r
   assert.deepEqual(f.scans,[]);
 });
 
-test("Athletic Director is coaching only, no assistants or implicit staff grants", async () => {
+test("Athletic Director is coaching only and approved staff roles have limited privileges", async () => {
   const f = fixture();
   for (const role of [director, "1581106144179523594", "1581106149711941782", "1581106150848466984",
     "1581106151674744854", "1579630264697495678", "1581106132309643274"]) {
     f.grant(role,a);
     const access = await f.portal();
     assert.equal(access.isAthleticDirector,role===director);
-    assert.equal(access.isStaff || access.isLeadership || access.isCoach || access.isHeadCoach,false);
+    assert.equal(access.isLeadership || access.isCoach || access.isHeadCoach,false);
+    assert.equal(access.isStaff,["1581106144179523594","1581106149711941782","1581106150848466984","1581106151674744854"].includes(role));
   }
   f.grant(director,head,a);
   assert.equal((await f.portal()).school,"School 1");

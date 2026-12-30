@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { unpublished, type Feed } from "./league-data/feed";
+import { project, scores, useGames } from "./league-data/live";
+import { type Feed } from "./league-data/feed";
 import { Schedule, Scores, type Matchup, type VerifiedScore } from "./league-data/games";
 import { Rankings, type Ranking } from "./league-data/tables";
 import { useRankings } from "./rankings/published";
@@ -15,8 +16,13 @@ type HomeLeagueProps = {
 };
 
 export default function HomeLeague({
-  upcoming = unpublished, results = unpublished, rankings: provided,
+  upcoming: schedule, results: finals, rankings: provided,
 }: HomeLeagueProps) {
+  const games = useGames();
+  const upcoming = schedule ?? project(games,items=>items.filter(g=>!g.score && g.status !== "Under Review")
+    .sort((a,b)=>(a.tipoff ? Date.parse(a.tipoff) : Infinity) - (b.tipoff ? Date.parse(b.tipoff) : Infinity) || a.round-b.round)
+    .slice(0,2));
+  const results = finals ?? project(games,items=>scores(items).slice(0,2));
   const published = useRankings(5);
   const rankings = provided ?? published;
   const directory = useSchools();

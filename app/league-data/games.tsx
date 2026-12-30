@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { FeedPanel, SchoolName, type FeedProps, type PublicSchool } from "./feed";
 
 type Game = {
@@ -5,6 +6,7 @@ type Game = {
   home: PublicSchool;
   away: PublicSchool;
   round: number;
+  stage?: string;
 };
 
 export type Matchup = Game & {
@@ -14,6 +16,7 @@ export type Matchup = Game & {
 
 export type VerifiedScore = Game & {
   verified: true;
+  kind?: string;
   homeScore: number;
   awayScore: number;
   completedAt: string;
@@ -42,7 +45,7 @@ function MatchupCard({ game, time, status, score }: {
   return (
     <li className="feed-game">
       <div className="feed-caption">
-        <span>Round {game.round}</span>
+        <span>{game.stage && game.stage !== "regular" ? game.stage + " · Week" : "Round"} {game.round}</span>
         <strong>{status}</strong>
       </div>
       <div className="feed-team">
@@ -57,6 +60,9 @@ function MatchupCard({ game, time, status, score }: {
         {score ? "Completed · " : "Tipoff · "}
         <GameTime value={time} />
       </div>
+      <Link className="text-link" prefetch={false} href={"/games/"+game.id}>
+        {score?.kind === "played" ? "Box score" : "Game center"} ↗
+      </Link>
     </li>
   );
 }
@@ -91,7 +97,7 @@ export function Scores({ feed, pending }: FeedProps<VerifiedScore>) {
       {(games) => (
         <ul className="feed-games" aria-label="Verified results">
           {games.map((game) => (
-            <MatchupCard key={game.id} game={game} time={game.completedAt} status="Final" score={game} />
+            <MatchupCard key={game.id} game={game} time={game.completedAt} status={game.kind && game.kind !== "played" ? game.kind : "Final"} score={game} />
           ))}
         </ul>
       )}
