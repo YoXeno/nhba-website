@@ -4,6 +4,7 @@ import { getDiscordAccess } from "@/lib/portal-access";
 import { coachAction, RosterError } from "@/lib/roster/service";
 import { after, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { executeCommand, offerDecision, type CommandMessage } from "@/lib/discord-commands";
 
 
 const ephemeral = 1 << 6;
@@ -15,7 +16,8 @@ type Interaction = {
   type?: number;
   guild_id?: string;
   member?: { user?: { id?: string } };
-  data?: { name?: string; options?: Option[] };
+  user?: {id?:string};
+  data?: { name?: string; options?: Option[]; custom_id?:string };
 };
 
 function signatureIsValid(rawBody: string, signature: string | null, timestamp: string | null) {
@@ -38,22 +40,22 @@ function signatureIsValid(rawBody: string, signature: string | null, timestamp: 
 }
 
 
-function deferred(interaction: Interaction, work: () => Promise<string>) {
+function deferred(interaction: Interaction, work: () => Promise<string|CommandMessage>) {
   const app = process.env.DISCORD_APPLICATION_ID;
   if (!interaction.id || !/^\d{15,22}$/.test(interaction.id) || !app || app !== interaction.application_id || !interaction.token) return reply("Command unavailable.");
   const token = encodeURIComponent(interaction.token);
   after(async () => {
-    let content = "Cannot confirm. Check your NHBA portal before retrying.";
+    let content: string|CommandMessage = "Cannot confirm. Check your NHBA portal before retrying.";
     try {
       const { error } = await createAdminClient().from("recruitment_interactions").insert({ id: interaction.id });
       content = error ? "Request already received or unavailable. Check the portal." : await work();
     } catch (e) { if (e instanceof RosterError || e instanceof SchoolSyncError) content = e.message; }
     await fetch("https://discord.com/api/v10/webhooks/" + app + "/" + token + "/messages/@original", {
       method: "PATCH", headers: { "Content-Type": "application/json" }, redirect: "error",
-      body: JSON.stringify({ content: content.slice(0,1900), allowed_mentions: { parse: [] } }),
+      body: JSON.stringify({ ...(typeof content==="string"?{content:content.slice(0,1900)}:{content:content.content.slice(0,1900),components:content.components??[]}), allowed_mentions: { parse: [] } }),
     }).catch(() => undefined);
   });
-  return NextResponse.json({ type: 5, data: { flags: ephemeral } });
+  return NextResponse.json({ type: 5, data: interaction.guild_id?{ flags: ephemeral }:{} });
 }
 
 function reply(content: string) {
@@ -81,6 +83,15 @@ export async function POST(request: Request) {
   }
 
   if (interaction.type === 1) return NextResponse.json({ type: 1 });
+  // Buttons may arrive from a private offer DM; all decisions reauthorize the signed actor in the NHBA guild.
+  if(interaction.type===3 && interaction.application_id===process.env.DISCORD_APPLICATION_ID &&
+    (!interaction.guild_id || interaction.guild_id===process.env.DISCORD_GUILD_ID) &&
+    interaction.data?.custom_id?.startsWith("nhba:")) {
+    const actor=interaction.guild_id?interaction.member?.user?.id:interaction.user?.id;
+    if(!actor) return reply("Account required.");
+    const customId=interaction.data.custom_id;
+    return deferred(interaction,()=>offerDecision(actor,customId));
+  }
   if (!process.env.DISCORD_GUILD_ID || interaction.guild_id !== process.env.DISCORD_GUILD_ID ||
       !process.env.DISCORD_APPLICATION_ID || interaction.application_id !== process.env.DISCORD_APPLICATION_ID) {
     return reply("Use this command in the NHBA server.");
@@ -102,6 +113,13 @@ export async function POST(request: Request) {
     const choices = school && school.toLowerCase().includes(search) ? [{ name: school, value: school }] : [];
     return NextResponse.json({ type: 8, data: { choices } });
   }
+  if(interaction.type===2 && interaction.data?.name && (interaction.data.name!=="sign" || !interaction.data.options?.some(o=>o.name==="school"))) {
+    const actor=interaction.member?.user?.id;
+    if(!actor || !/^\d{15,22}$/.test(actor)) return reply("Use this command in the NHBA server.");
+    const name=interaction.data.name;
+    const options=interaction.data.options??[];
+    return deferred(interaction,()=>executeCommand(actor,name,options));
+  }
   if (interaction.type !== 2 || interaction.data?.name !== "sign") {
     return reply("That NHBA command is not available.");
   }
@@ -119,7 +137,8 @@ export async function POST(request: Request) {
 
   return deferred(interaction, async () => {
     const access = await getDiscordAccess(actorDiscordId);
-    if (!access.isHeadCoach || access.school !== school) return "Current Head Coach and school roles required.";
+    if (!access.isHeadCoach) return "Current Head Coach and exactly one mapped school role required. "+(access.coachIssue??"Check the coach portal.");
+    if (access.school !== school) return "Your assigned school is "+access.school+". Select that exact school or refresh the new /sign command.";
     const { data } = await createAdminClient().from("player_applications").select("id")
       .eq("discord_user_id", playerDiscordId).eq("school", school).eq("status", "pending").maybeSingle();
     if (!data) return "Cannot issue this offer. Check the school and pending application.";
