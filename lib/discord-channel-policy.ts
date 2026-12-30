@@ -1,0 +1,73 @@
+export const channelPurposes = {
+  announcements: "Official announcements",
+  tryouts: "Tryouts and recruitment",
+  reminders: "Game reminders",
+  results: "Game results and stat cards",
+  rankings: "Weekly rankings",
+  awards: "Awards",
+  transfers: "Transfers and signings",
+  playoffs: "Playoff qualification",
+  staffAlerts: "Private staff alerts",
+} as const;
+
+export type Purpose = keyof typeof channelPurposes;
+export type Destinations = Partial<Record<Purpose, string>>;
+export type Channel = { id: string; name: string; category: string | null; private: boolean };
+const snowflake = /^\d{15,22}$/;
+export function isSnowflake(value: unknown): value is string {
+  return typeof value === "string" && snowflake.test(value);
+}
+export function destinations(value: unknown): Destinations | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const result: Destinations = {};
+  for (const [key, id] of Object.entries(value)) {
+    if (!Object.hasOwn(channelPurposes, key) || !isSnowflake(id)) return null;
+    result[key as Purpose] = id;
+  }
+  if (result.staffAlerts && Object.entries(result).some(([key,id])=>key!=="staffAlerts" && id===result.staffAlerts)) return null;
+  return result;
+}
+export function validateChannels(settings: Destinations, channels: Channel[]) {
+  return Object.entries(settings).every(([key,id])=>channels.some(c=>c.id===id && (key!=="staffAlerts"||c.private)));
+}
+
+type Overwrite = {id:string;type:number;allow:string;deny:string};
+export type GuildRole={id:string;permissions:string};
+export type GuildChannel={id:string;type:number;name:string;parent_id?:string|null;guild_id?:string;permission_overwrites?:Overwrite[]};
+
+const view = BigInt(1) << BigInt(10);
+const send = BigInt(1) << BigInt(11);
+const admin = BigInt(1) << BigInt(3);
+function bits(value:unknown) {
+  if(typeof value!=="string"||!/^\d{1,32}$/.test(value)) throw new Error("Invalid permissions.");
+  return BigInt(value);
+}
+function apply(value:bigint,overwrite:Overwrite) {return (value & ~bits(overwrite.deny)) | bits(overwrite.allow);}
+export function selectableChannels(guild:string,bot:string,roleIds:string[],roles:GuildRole[],channels:GuildChannel[]):Channel[] {
+  const roleMap=new Map(roles.map(r=>[r.id,r]));
+  const everyone=roleMap.get(guild);
+  if(!everyone||!roleIds.every(id=>roleMap.has(id))) throw new Error("Incomplete role data.");
+  const baseline=bits(everyone.permissions);
+  const permissions=roleIds.reduce((value,id)=>value|bits(roleMap.get(id)!.permissions),baseline);
+  const categories=new Map(channels.filter(c=>c.type===4).map(c=>[c.id,c.name]));
+  const result:Channel[]=[];
+  for(const channel of channels) {
+    if(!isSnowflake(channel.id)||![0,5].includes(channel.type)||typeof channel.name!=="string"||
+      (channel.guild_id&&channel.guild_id!==guild)||!Array.isArray(channel.permission_overwrites)) continue;
+    const overrides=channel.permission_overwrites;
+    if(overrides.some(o=>!isSnowflake(o.id)||![0,1].includes(o.type))) continue;
+    const all=overrides.find(o=>o.type===0&&o.id===guild);
+    const everyonePerm=all?apply(baseline,all):baseline;
+    let botPerm=all?apply(permissions,all):permissions;
+    let deny=BigInt(0),allow=BigInt(0);
+    for(const override of overrides) if(override.type===0&&roleIds.includes(override.id)&&override.id!==guild) {
+      deny|=bits(override.deny);allow|=bits(override.allow);
+    }
+    botPerm=(botPerm&~deny)|allow;
+    const member=overrides.find(o=>o.type===1&&o.id===bot);
+    if(member) botPerm=apply(botPerm,member);
+    if(!(permissions&admin)&&((botPerm&view)===BigInt(0)||(botPerm&send)===BigInt(0))) continue;
+    result.push({id:channel.id,name:channel.name,category:categories.get(channel.parent_id??"")??null,private:(everyonePerm&view)===BigInt(0)});
+  }
+  return result.sort((a,b)=>(a.category??"").localeCompare(b.category??"")||a.name.localeCompare(b.name));
+}

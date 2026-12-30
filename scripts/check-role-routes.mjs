@@ -31,6 +31,7 @@ function fixture({ errors = {}, useRealSync = false, saveError = null, readBack 
   };
   const calls = [];
   const tasks = [];
+  const replies = [];
   let roles = {};
   const access = async () => ({
     signedIn: true, authId: id, discordId: actor, isStaff: false, isLeadership: false,
@@ -77,6 +78,8 @@ function fixture({ errors = {}, useRealSync = false, saveError = null, readBack 
     "@/lib/roster/roles": { syncSchools: async () => { calls.push("syncSchools"); return "OK"; } },
     "@/lib/roster/service": {
       RosterError: class extends Error {},
+      uuid: /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i,
+      rosterMessage: reason => reason,
       async getCoachRoster() {
         calls.push("getCoachRoster");
         return { players: [], applications: [], issues: [], canManage: true };
@@ -88,7 +91,7 @@ function fixture({ errors = {}, useRealSync = false, saveError = null, readBack 
   const botId = "1000000000000008";
   const botRole = "1000000000000009";
   async function fetch(url,opts) {
-    if (!useRealSync) return new Response(null,{status:204});
+    if (!useRealSync) { if(opts?.method==="PATCH") replies.push(JSON.parse(opts.body)); return new Response(null,{status:204}); }
     assert.equal(opts.method,"GET");
     if (url.endsWith("/channels")) return Response.json([]);
     if (url.endsWith("/users/@me")) return Response.json({ id:botId, bot:true });
@@ -102,7 +105,7 @@ function fixture({ errors = {}, useRealSync = false, saveError = null, readBack 
   }
   const modules = new Map();
   function load(path) {
-    if (path === "../discord-policy") path = "@/lib/discord-policy";
+    if (path === "../discord-policy" || path === "./discord-policy") path = "@/lib/discord-policy";
     if (path === "../portal-access") path = "@/lib/portal-access";
     if (Object.hasOwn(mocks, path)) return mocks[path];
     if (path === "./box-score") path = "@/lib/results/box-score";
@@ -141,7 +144,7 @@ function fixture({ errors = {}, useRealSync = false, saveError = null, readBack 
       "x-signature-timestamp": timestamp, "x-signature-ed25519": signature.toString("hex"),
     } : {});
   }
-  return { load, request, discord, calls, schools, grant(next) { roles = next; calls.length = 0; } };
+  return { load, request, discord, calls, schools, replies, grant(next) { roles = next; calls.length = 0; } };
 }
 
 test("staff endpoints reauthorize a signed-in account and reserve registration changes for leadership", async () => {
@@ -554,4 +557,37 @@ test("approved role scopes expose only their dashboard functions and require lea
   assert.equal((await rule("thresholds",{fg:70,three:28,ft:14})).status,400);
   assert.ok(!f.calls.includes("set_stat_thresholds"));
   assert.ok(f.calls.includes("staff_case_command"));
+});
+
+test("new signing command infers live coach school and does not trust interaction roles", async()=>{
+  const f=fixture();
+  const options=[{name:"player",value:"1000000000000099"}];
+  const body={data:{name:"sign",options}};
+  f.grant(coach);
+  const resp=await f.discord(2,"sign",true,"",body);
+  assert.equal((await resp.json()).type,5);
+  assert.ok(f.calls.includes("coachAction"));
+  f.grant({});
+  await f.discord(2,"sign",true,"",{...body,member:{user:{id:actor},roles:coach.roleIds}});
+  assert.deepEqual(f.calls,["recruitment_interactions"]);
+  assert.match(f.replies.at(-1).content,/Head Coach/);
+});
+test("Discord registry has unique commands and sign requires no school picker",async()=>{
+  const {commands}=await import("./discord-command-definitions.mjs");
+  assert.equal(new Set(commands.map(c=>c.name)).size,commands.length);
+  assert.equal(commands.find(c=>c.name==="sign").options.length,1);
+  assert.equal(commands.find(c=>c.name==="sign").options[0].name,"player");
+  assert.ok(commands.every(c=>/^[a-z0-9_-]{1,32}$/.test(c.name)&&c.description.length<=100));
+});
+test("private offer button ignores another application and requires a linked actor",async()=>{
+  const f=fixture();
+  f.grant({discordId:null,authId:null});
+  const body={guild_id:undefined,member:undefined,user:{id:actor},data:{custom_id:"nhba:accept:"+id}};
+  const response=await f.discord(3,"",true,"",body);
+  assert.equal((await response.json()).type,5);
+  assert.deepEqual(f.calls,["recruitment_interactions"]);
+  assert.match(f.replies.at(-1).content,/Link your Discord/);
+  f.grant({});
+  await f.discord(3,"",true,"",{...body,application_id:"1000000000000088"});
+  assert.deepEqual(f.calls,[]);
 });

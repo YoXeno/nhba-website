@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import GameReports from "../coach/game-reports";
+import DiscordChannelSettings from "./discord-channel-settings";
 
 type School = {
   id: string;
@@ -280,6 +281,7 @@ export default function StaffDashboard() {
     "Coaches",
     "Players & Rosters",
     "Game reports",
+    ...(data.isLeadership ? ["Discord channels"] : []),
   ];
 
   return (
@@ -329,6 +331,7 @@ export default function StaffDashboard() {
             </aside>
           )}
           {section === "Game reports" && <GameReports school={null} />}
+          {section === "Discord channels" && data.isLeadership && <DiscordChannelSettings />}
           {section === "Overview" && (
             <>
               <div className="mt-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
