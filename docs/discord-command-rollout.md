@@ -1,7 +1,7 @@
 # Discord command rollout
 
 This release extends the signed HTTP interactions handler and uses the existing
-Supabase competition and recruitment RPCs. No new database migration is required.
+Supabase competition and recruitment RPCs. Apply the Discord channel settings migration before deploying.
 No production credentials, role IDs, or league controls are changed.
 
 ## Commands
@@ -29,10 +29,11 @@ is updated.
 4. With authorized original production Discord variables in the local
    `.env.local`, run `npm run discord:register`. This upserts only the listed
    guild commands, never bulk-deletes other command definitions.
-5. For /tryouts and /announce, configure production environment variable
-   DISCORD_TRYOUTS_CHANNEL_ID and DISCORD_ANNOUNCEMENTS_CHANNEL_ID with the
-   corresponding public text channels in the NHBA guild. The bot must have
-   Send Messages permission. Commands fail closed until configured.
+5. As a linked Founder or Overseer, open Staff Dashboard → Discord channels.
+   Select an existing channel for each purpose and save. Only channels the bot
+   can view and send to appear. Staff alerts need a separate channel hidden
+   from @everyone. /tryouts and /announce fail closed until configured. Saving
+   does not send messages or activate automatic notifications.
 6. Re-test /sign as an assigned, linked Head Coach with a pending verified
    application after recruitment opens. Registration alone does not open recruitment.
    Verify /release stays closed unless leadership enables it.

@@ -1,4 +1,5 @@
 import "server-only";
+import { postConfiguredChannel } from "@/lib/discord-channels";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getDiscordAccess, rpcAccess } from "@/lib/portal-access";
 import { hasCapability, roles } from "@/lib/discord-policy";
@@ -36,17 +37,6 @@ async function schoolFor(admin:Admin, query:string) {
   const val=query.trim().toLowerCase();
   const matches=data.filter(s=>[s.name.toLowerCase(),s.slug.toLowerCase(),s.name.toLowerCase().replace(/ high school$/,"")].includes(val));
   return matches.length===1 ? matches[0] : null;
-}
-async function postToChannel(envKey:string, text:string) {
-  const token=process.env.DISCORD_BOT_TOKEN, channel=process.env[envKey], guild=process.env.DISCORD_GUILD_ID;
-  if(!token||!channel||!discordId.test(channel)||!guild) return false;
-  const headers={Authorization:"Bot "+token,"Content-Type":"application/json"};
-  const response=await fetch("https://discord.com/api/v10/channels/"+channel,{headers,redirect:"error"});
-  if(!response.ok) return false;
-  const target=await response.json();
-  if(target.guild_id!==guild||![0,5].includes(target.type)) return false;
-  const sent=await fetch("https://discord.com/api/v10/channels/"+channel+"/messages",{method:"POST",headers,redirect:"error",body:JSON.stringify({content:text.slice(0,1900),allowed_mentions:{parse:[]}})});
-  return sent.ok;
 }
 async function dmOffer(player:string, school:string, offerId:string) {
   const token=process.env.DISCORD_BOT_TOKEN;
@@ -175,7 +165,7 @@ export async function executeCommand(actor:string,name:string,options:Option[]=[
       if(!team.recruitmentOpen) return message("Recruitment is closed for your school.");
       const details=opt("details").trim();
       if(!details||details.length>1000) return message("Enter tryout details (up to 1000 characters).");
-      const posted=await postToChannel("DISCORD_TRYOUTS_CHANNEL_ID","**NHBA tryouts · "+clean(access.school)+"**\n"+details+"\nApply: "+website("/register"));
+      const posted=await postConfiguredChannel("tryouts","**NHBA tryouts · "+clean(access.school)+"**\n"+details+"\nApply: "+website("/register"));
       return message(posted?"Tryout announcement published.":"Tryout channel unavailable. No announcement was confirmed.");
     }
     const team=await getCoachRoster(access);
@@ -215,7 +205,7 @@ export async function executeCommand(actor:string,name:string,options:Option[]=[
     if(!access.isLeadership) return message("Founder or Overseer required.");
     const details=opt("details").trim();
     if(!details||details.length>1500) return message("Enter announcement text (up to 1500 characters).");
-    return message(await postToChannel("DISCORD_ANNOUNCEMENTS_CHANNEL_ID","**NHBA announcement**\n"+details)?"Announcement published.":"Announcements channel unavailable. No announcement was confirmed.");
+    return message(await postConfiguredChannel("announcements","**NHBA announcement**\n"+details)?"Announcement published.":"Announcements channel unavailable. No announcement was confirmed.");
   }
   if(name==="suspend"||name==="forfeit"||name==="unsuspend") {
     if(!access.isLeadership||!access.authId) return message("Founder or Overseer required.");
