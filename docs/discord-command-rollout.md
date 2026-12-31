@@ -1,7 +1,7 @@
 # Discord command rollout
 
 This release extends the signed HTTP interactions handler and uses the existing
-Supabase competition and recruitment RPCs. Apply the Discord channel settings migration before deploying.
+Supabase competition and recruitment RPCs. Apply the Discord channel settings and direct signing offers migrations before deploying.
 No production credentials, role IDs, or league controls are changed.
 
 ## Commands
@@ -13,7 +13,11 @@ release clearance; does not remove a roster member), /rescind, /myteam,
 - Staff: /syncschools, /inspect, /leaguecontrols, /suspend, /unsuspend,
 /forfeit, /announce. /suspend requires an existing open moderation or integrity case for the target player, a length and a documented reason. /forfeit creates an incident case without altering a game or Elo. /unsuspend opens the staff review workflow; suspension reversal still needs a defined audited backend decision.
 
-Offers: new /sign commands attempt one DM with accept/decline buttons; a failed
+Offers: /sign can invite any verified eligible player without a school application.
+An existing matching pending application is linked when available; no application
+is generated on the player’s behalf. Only one pending offer per player/school is
+allowed. /rescind uses the same school-scoped offer regardless of its source.
+The command attempts one DM with accept/decline buttons; a failed
 DM does not invalidate the portal offer. /offers lists five pending offers, and
 the portal remains the complete list. Button decisions are signed, scoped to
 the actor, expire, and re-check the issuing coach and current league controls.
@@ -34,8 +38,10 @@ is updated.
    can view and send to appear. Staff alerts need a separate channel hidden
    from @everyone. /tryouts and /announce fail closed until configured. Saving
    does not send messages or activate automatic notifications.
-6. Re-test /sign as an assigned, linked Head Coach with a pending verified
-   application after recruitment opens. Registration alone does not open recruitment.
+6. Re-test /sign as an assigned, linked Head Coach with a verified player who
+   has not applied to that school, after recruitment opens. Verify the player
+   can accept or decline, and that competing offers are invalidated on acceptance.
+   Registration alone does not open recruitment.
    Verify /release stays closed unless leadership enables it.
 
 Automated game reminders, weekly rankings, stat cards, suspension completion

@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getDiscordAccess, rpcAccess } from "@/lib/portal-access";
 import { hasCapability, roles } from "@/lib/discord-policy";
 import { grantVerifiedPlayerRole } from "@/lib/discord";
-import { coachAction, getCoachRoster, getPublicRoster, requireHead, rosterMessage, syncSigning, uuid } from "@/lib/roster/service";
+import { coachAction, directCoachOffer, getCoachRoster, getPublicRoster, requireHead, rosterMessage, syncSigning, uuid } from "@/lib/roster/service";
 import { career, games } from "@/lib/results/public";
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -149,13 +149,17 @@ export async function executeCommand(actor:string,name:string,options:Option[]=[
       if(error||!data) return message("No active signing for this player at your school.");
       return message(await coachAction(access,"release",data.id));
     }
-    const {data:app,error}=await admin.from("player_applications").select("id").eq("discord_user_id",player).eq("school",access.school).eq("status","pending").maybeSingle();
-    if(error||!app) return message("No pending application at "+clean(access.school)+".");
-    const result=await coachAction(access,name==="sign"?"offer":"revoke",app.id);
-    if(name==="rescind") return message(result);
-    const {data:offer}=await admin.from("signing_offers").select("id").eq("application_id",app.id).eq("status","pending").maybeSingle();
-    const sent=offer?await dmOffer(player,access.school,offer.id):false;
-    return message(result+(sent?" Discord DM delivered.":" Discord DM unavailable; the player can use /offers or the portal."));
+    const member=await identity(admin,player);
+    if(!member?.verified_at||!member.discord_role_synced_at||!member.roblox_username) return message("Player must link Discord and Roblox and complete NHBA verification first.");
+    if(name==="rescind") {
+      const {data:offer,error}=await admin.from("signing_offers").select("id").eq("player",member.auth_user_id).eq("school",access.school).eq("status","pending").maybeSingle();
+      if(error) throw new Error("Offer lookup unavailable.");
+      if(!offer) return message("No pending offer from your school for this player.");
+      return message(await coachAction(access,"revoke_offer",offer.id));
+    }
+    const offerId=await directCoachOffer(access,member.auth_user_id);
+    const sent=await dmOffer(player,access.school,offerId);
+    return message("Offer sent to the player portal for 48 hours."+(sent?" Discord DM delivered.":" Discord DM unavailable; the player can use /offers or the portal."));
   }
   if(name==="myteam"||name==="reportgame"||name==="tryouts") {
     if(!access.isHeadCoach||!access.school) return message("Current Head Coach and school roles required. "+website("/coach"));

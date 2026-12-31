@@ -1,7 +1,7 @@
 import { createPublicKey, verify } from "node:crypto";
 import { SchoolSyncError, syncSchools } from "@/lib/roster/roles";
 import { getDiscordAccess } from "@/lib/portal-access";
-import { coachAction, RosterError } from "@/lib/roster/service";
+import { RosterError } from "@/lib/roster/service";
 import { after, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { executeCommand, offerDecision, type CommandMessage } from "@/lib/discord-commands";
@@ -139,9 +139,6 @@ export async function POST(request: Request) {
     const access = await getDiscordAccess(actorDiscordId);
     if (!access.isHeadCoach) return "Current Head Coach and exactly one mapped school role required. "+(access.coachIssue??"Check the coach portal.");
     if (access.school !== school) return "Your assigned school is "+access.school+". Select that exact school or refresh the new /sign command.";
-    const { data } = await createAdminClient().from("player_applications").select("id")
-      .eq("discord_user_id", playerDiscordId).eq("school", school).eq("status", "pending").maybeSingle();
-    if (!data) return "Cannot issue this offer. Check the school and pending application.";
-    return coachAction(access,"offer",data.id);
+    return executeCommand(actorDiscordId,"sign",[{name:"player",value:playerDiscordId}]);
   });
 }
