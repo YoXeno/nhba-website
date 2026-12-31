@@ -17,6 +17,8 @@ const pending = [
   "20261219052900_roster_windows.sql",
   "20261219055000_archive_protest_window.sql",
   "20261226090000_remove_stat_thresholds.sql",
+  "20261230092912_discord_channel_settings.sql",
+  "20261230100311_direct_signing_offers.sql",
 ];
 
 test("upgrade from registration safety preserves existing records and saves all 32 mappings atomically", async t => {

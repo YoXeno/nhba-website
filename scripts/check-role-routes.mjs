@@ -18,7 +18,7 @@ const coach = {
 };
 const control = { action: "control", operation: "registration", enabled: true };
 
-function fixture({ errors = {}, useRealSync = false, saveError = null, readBack = true, competition } = {}) {
+function fixture({ errors = {}, useRealSync = false, saveError = null, readBack = true, competition, directSigning = false } = {}) {
   const schools = Array.from({ length: 32 }, (_, i) => ({
     id: String(i), name: "School " + i, is_active: true, discord_role_id: null,
   }));
@@ -48,7 +48,11 @@ function fixture({ errors = {}, useRealSync = false, saveError = null, readBack 
       };
       const query = { data: rows[table] ?? [], error: errors[table] ?? null };
       for (const method of ["range", "not", "contains", "select", "eq", "in", "or", "order", "limit", "insert", "update", "maybeSingle","single"]) {
-        query[method] = () => query;
+        query[method] = () => {
+          if(directSigning && table==="player_identities" && method==="maybeSingle") query.data={auth_user_id:id,discord_user_id:"1000000000000099",roblox_username:"player",verified_at:"2026-12-13T06:00:00Z",discord_role_synced_at:"2026-12-13T06:00:00Z"};
+          if(directSigning && table==="signing_offers" && method==="maybeSingle") query.data={id};
+          return query;
+        };
       }
       return query;
     },
@@ -85,6 +89,7 @@ function fixture({ errors = {}, useRealSync = false, saveError = null, readBack 
         return { players: [], applications: [], issues: [], canManage: true };
       },
       async coachAction() { calls.push("coachAction"); return "OK"; },
+      async directCoachOffer(a,player) { assert.equal(a.school,school);assert.equal(player,id);calls.push("directCoachOffer");return id; },
     },
   };
   if (useRealSync) delete mocks["@/lib/roster/roles"];
@@ -332,15 +337,15 @@ test("Discord signature and current permissions guard school sync and signing au
   assert.ok(calls.includes("syncSchools"));
 });
 
-test("signed /sign checks current school before reading applicants or issuing an offer", async () => {
-  const { grant, discord, calls } = fixture();
+test("signed legacy /sign checks current school and offers without an application", async () => {
+  const { grant, discord, calls } = fixture({directSigning:true});
   grant(coach);
   await discord(2,"sign",true,school,{ guild_id:"1000000000000088" });
   await discord(2,"sign",true,school,{ application_id:"1000000000000088" });
   await discord(2,"sign",true,school,{ member:undefined, user:{ id:actor } });
   assert.deepEqual(calls,[]);
   await discord(2,"sign",true,school);
-  assert.deepEqual(calls,["recruitment_interactions","player_applications","coachAction"]);
+  assert.deepEqual(calls,["recruitment_interactions","player_identities","directCoachOffer"]);
   for (const access of [leader,{ ...coach,school:"Reassigned" },{}, { isAthleticDirector:true }]) {
     grant(access);
     await discord(2,"sign",true,school,{ member:{ user:{id:actor},roles:coach.roleIds } });
@@ -559,14 +564,15 @@ test("approved role scopes expose only their dashboard functions and require lea
   assert.ok(f.calls.includes("staff_case_command"));
 });
 
-test("new signing command infers live coach school and does not trust interaction roles", async()=>{
-  const f=fixture();
+test("new signing command infers live coach school and issues direct offers without applications", async()=>{
+  const f=fixture({directSigning:true});
   const options=[{name:"player",value:"1000000000000099"}];
   const body={data:{name:"sign",options}};
   f.grant(coach);
   const resp=await f.discord(2,"sign",true,"",body);
   assert.equal((await resp.json()).type,5);
-  assert.ok(f.calls.includes("coachAction"));
+  assert.ok(f.calls.includes("directCoachOffer"));
+  assert.ok(!f.calls.includes("player_applications"));
   f.grant({});
   await f.discord(2,"sign",true,"",{...body,member:{user:{id:actor},roles:coach.roleIds}});
   assert.deepEqual(f.calls,["recruitment_interactions"]);
@@ -590,4 +596,10 @@ test("private offer button ignores another application and requires a linked act
   f.grant({});
   await f.discord(3,"",true,"",{...body,application_id:"1000000000000088"});
   assert.deepEqual(f.calls,[]);
+});
+
+test("rescind finds a school-scoped direct invitation without requesting an application",async()=>{
+  const f=fixture({directSigning:true});f.grant(coach);
+  await f.discord(2,"rescind",true,"",{data:{name:"rescind",options:[{name:"player",value:"1000000000000099"}]}});
+  assert.deepEqual(f.calls,["recruitment_interactions","player_identities","signing_offers","coachAction"]);
 });
