@@ -3,10 +3,28 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { getPortalAccess } from "@/lib/portal-access";
+import { PortalGate, PortalShell } from "@/app/portal-shell";
 import CoachRosterPanel from "./roster-panel";
-import GameReports from "./game-reports";
 
 export const instant = false;
+
+const groups = [
+  {
+    label: "My team",
+    items: [
+      { id: "roster", label: "Team roster" },
+      { id: "recruitment", label: "Recruitment" },
+    ],
+  },
+  {
+    label: "Game day",
+    items: [
+      { id: "upcoming", label: "Upcoming games" },
+      { id: "eligibility", label: "Eligibility" },
+      { id: "game-reports", label: "Game reports" },
+    ],
+  },
+];
 
 export default async function CoachPage() {
   await connection();
@@ -16,34 +34,19 @@ export default async function CoachPage() {
 
   if (!access.isCoach || !access.isHeadCoach || !access.school || !access.discordId) {
     return (
-      <main className="min-h-screen bg-[#080d18] p-8 text-white">
-        <h1 className="text-3xl font-black">Access Denied</h1>
-        <p className="mt-3 text-gray-400">
+      <PortalGate role="Coach" title="Check your assignment">
+        <p>
           {access.coachIssue ?? "Your Discord account needs the Head Coach role and exactly one mapped school role. Contact league staff if you need help."}
         </p>
-        <Link href="/" className="mt-6 inline-block text-red-400">Return Home</Link>
-      </main>
+        <Link href="/" className="button button-outline">Return to NHBA</Link>
+      </PortalGate>
     );
   }
 
   return (
-    <main className="min-h-screen bg-[#080d18] px-5 py-12 text-white">
-      <div className="mx-auto max-w-7xl">
-        <p className="text-xs font-bold uppercase tracking-[0.25em] text-red-500">NHBA Coaching</p>
-        <h1 className="mt-3 text-4xl font-black">Coach Portal<span className="text-red-500">.</span></h1>
-        <div className="mt-6 rounded-2xl border border-red-500/20 bg-[#101827] p-6">
-          <p className="text-sm text-gray-400">Assigned School</p>
-          <h2 className="mt-2 text-2xl font-black">{access.school}</h2>
-        </div>
-
-        <CoachRosterPanel key={access.school} school={access.school} />
-
-        <GameReports key={"reports:" + access.school} school={access.school} />
-
-        <Link href="/" className="mt-10 inline-block text-sm text-gray-400 hover:text-white">
-          ← Return to NHBA
-        </Link>
-      </div>
-    </main>
+    <PortalShell role="Coach" title={access.school} groups={groups}>
+      <CoachRosterPanel key={access.school} school={access.school} />
+      <Link href="/" className="text-link mt-4">Return to NHBA</Link>
+    </PortalShell>
   );
 }

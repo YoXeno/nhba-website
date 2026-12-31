@@ -8,6 +8,7 @@ import { Rankings, type Ranking } from "./league-data/tables";
 import { useRankings } from "./rankings/published";
 import HomeShowcase from "./home-showcase";
 import { useSchools } from "./schools/use-schools";
+import Icon from "./icon-symbol";
 
 type HomeLeagueProps = {
   upcoming?: Feed<Matchup>;
@@ -19,96 +20,70 @@ export default function HomeLeague({
   upcoming: schedule, results: finals, rankings: provided,
 }: HomeLeagueProps) {
   const games = useGames();
-  const upcoming = schedule ?? project(games,items=>items.filter(g=>!g.score && g.status !== "Under Review")
-    .sort((a,b)=>(a.tipoff ? Date.parse(a.tipoff) : Infinity) - (b.tipoff ? Date.parse(b.tipoff) : Infinity) || a.round-b.round)
+  const upcoming = schedule ?? project(games, items => items.filter(g => !g.score && g.status !== "Under Review")
+    .sort((a,b) => (a.tipoff ? Date.parse(a.tipoff) : Infinity) - (b.tipoff ? Date.parse(b.tipoff) : Infinity) || a.round-b.round)
     .slice(0,2));
-  const results = finals ?? project(games,items=>scores(items).slice(0,2));
+  const results = finals ?? project(games, items => scores(items).slice(0,2));
   const published = useRankings(5);
   const rankings = provided ?? published;
   const directory = useSchools();
-  const schoolCount = directory.schools.length;
+  const feeds = [upcoming, results, rankings];
+  const pending = feeds.every(feed => feed.status === "unpublished");
+  const failed = feeds.every(feed => feed.status === "error");
+
+  function retry() {
+    const retries = new Set(feeds.map(feed => feed.status === "error" && feed.retry));
+    retries.forEach(refresh => { if (refresh) refresh(); });
+  }
+
+  const panels = [
+    {
+      icon: "calendar", title: "Upcoming games", href: "/schedule", detail: "Round schedule and tipoff times",
+      content: <Schedule feed={upcoming} pending={<p>The schedule hasn’t been released yet.</p>} />,
+    },
+    {
+      icon: "ball", title: "Latest results", href: "/schedule#results", detail: "Final scores and box scores",
+      content: <Scores feed={results} pending={<p>Scores will appear after review.</p>} />,
+    },
+    {
+      icon: "ranking", title: "National rankings", href: "/rankings", detail: "School records and Elo ratings",
+      content: <Rankings feed={rankings} compact pending={<p>Awaiting the next rankings release.</p>} />,
+    },
+  ] as const;
 
   return (
     <>
       <section className="section-block league-center" id="league-center" aria-labelledby="league-center-title">
         <div className="page-container">
           <div className="section-heading-row">
-            <div>
-              <p className="eyebrow">The national picture</p>
-              <h2 className="section-title" id="league-center-title">League center</h2>
-              <p className="section-intro">
-                The place to find the next game, the latest result, and where every school stands.
-              </p>
-            </div>
-            {[upcoming, results, rankings].every((feed) => feed.status === "unpublished") && (
-              <span className="season-chip"><span aria-hidden="true" /> Season information pending</span>
-            )}
+            <h2 className="section-title" id="league-center-title">League center</h2>
+            <Link className="text-link" href="/statistics">View stats <Icon name="arrow" size={16} /></Link>
           </div>
-
           <div className="league-center-grid">
-            <article className="league-panel matchup-panel">
-              <div className="league-panel-topline">
-                <span className="panel-icon" aria-hidden="true">VS</span>
-                <span className="panel-status">SCHEDULE</span>
-              </div>
-              <h3>Upcoming matchups</h3>
-              <Schedule feed={upcoming} pending={
-                <>
-                  <p className="league-empty-copy">Schedule pending publication.</p>
-                  <p className="league-empty-detail">Explore regular season rounds and how coaches confirm tipoff times.</p>
-                </>
-              } />
-              <Link className="text-link" href="/schedule">Open the schedule <span aria-hidden="true">↗</span></Link>
-            </article>
-
-            <article className="league-panel result-panel">
-              <div className="league-panel-topline">
-                <span className="panel-icon" aria-hidden="true">01</span>
-                <span className="panel-status">GAME RESULTS</span>
-              </div>
-              <h3>Latest results</h3>
-              <Scores feed={results} pending={
-                <>
-                  <p className="league-empty-copy">No verified scores available here yet.</p>
-                  <p className="league-empty-detail">NHBA reviews each box score before the result counts toward team records.</p>
-                </>
-              } />
-              <Link className="text-link" href="/schedule#results">View results <span aria-hidden="true">↗</span></Link>
-            </article>
-
-            <article className="league-panel ranking-panel">
-              <div className="league-panel-topline">
-                <span className="panel-icon" aria-hidden="true">#</span>
-                <span className="panel-status">NATIONAL RANKINGS</span>
-              </div>
-              <h3>National rankings</h3>
-              <Rankings feed={rankings} compact pending={
-                <>
-                  <p className="league-empty-copy">Official rankings pending.</p>
-                  <p className="league-empty-detail">
-                    {directory.status === "ready" && schoolCount > 0
-                      ? `Browse ${schoolCount} active ${schoolCount === 1 ? "school" : "schools"} across both divisions before the first rankings release.`
-                      : "Browse the national field by region and division."}
-                  </p>
-                </>
-              } />
-              <Link className="text-link" href="/rankings">Explore rankings <span aria-hidden="true">↗</span></Link>
-            </article>
+            {panels.map(({ icon, title, href, detail, content }) => (
+              <article className="league-panel" key={href}>
+                <h3>
+                  <Link href={href}>
+                    <Icon name={icon} size={23} />
+                    {title}
+                    <Icon name="arrow" size={18} />
+                  </Link>
+                </h3>
+                {failed || pending ? <p>{detail}</p> : content}
+              </article>
+            ))}
           </div>
+          {pending && <p className="release-note">Season schedule, scores and rankings are pending publication.</p>}
+          {failed && <p role="alert" className="release-note">
+            Couldn’t load the latest league updates. <button className="text-link" onClick={retry}>Try again</button>
+          </p>}
         </div>
       </section>
-
       <section className="section-block regions-section" id="schools" aria-labelledby="regions-title">
         <div className="page-container">
-          <div className="section-heading-row region-heading-row">
-            <div>
-              <p className="eyebrow">Coast to coast</p>
-              <h2 className="section-title" id="regions-title">Four regions. One league.</h2>
-              <p className="section-intro">
-                Explore NHBA schools across the South, Midwest, Northeast, and West.
-              </p>
-            </div>
-            <Link className="button button-outline" href="/schools">Full school directory <span aria-hidden="true">↗</span></Link>
+          <div className="section-heading-row">
+            <h2 className="section-title" id="regions-title">School spotlight</h2>
+            <Link className="text-link" href="/schools">All schools <Icon name="arrow" size={16} /></Link>
           </div>
           <HomeShowcase directory={directory} />
         </div>

@@ -32,10 +32,10 @@ export function Rankings({ feed, pending, compact = false, regional = false }: F
           <caption className="sr-only">Published school rankings</caption>
           <thead>
             <tr>
-              <th scope="col">Rank</th>
+              <th scope="col"><span className="max-sm:sr-only">Rank</span><span aria-hidden="true" className="sm:hidden">#</span></th>
               <th scope="col">School</th>
-              {!compact && <th scope="col">Record</th>}
-              {regional && <th scope="col">Weighted Win %</th>}
+              {!compact && <th scope="col"><span className="max-sm:sr-only">Record</span><span aria-hidden="true" className="sm:hidden">W–L</span></th>}
+              {regional && <th scope="col"><span className="max-sm:sr-only">Weighted Win %</span><span aria-hidden="true" className="sm:hidden">Wtd. win %</span></th>}
               <th scope="col">Elo</th>
             </tr>
           </thead>

@@ -8,7 +8,7 @@ export default function RankingsPage() {
     <LeaguePage
       eyebrow="National & regional"
       title="Rankings"
-      description="National rankings use the latest published week. Until the first release, browse the active field by region and division."
+      description="Compare schools nationally or see how they rank within a region and division."
     >
       <Published />
       <section className="league-block">

@@ -16,7 +16,6 @@ export function SchoolLoading({ count = 1 }: { count?: number }) {
 export function SchoolError({ retry }: { retry: () => void }) {
   return (
     <div className="showcase-empty" role="alert">
-      <span className="showcase-empty-mark" aria-hidden="true">!</span>
       <strong className="mt-3 text-lg">School directory unavailable</strong>
       <p>We couldn’t load the schools. Check your connection and try again.</p>
       <button className="text-link-button" type="button" onClick={retry}>

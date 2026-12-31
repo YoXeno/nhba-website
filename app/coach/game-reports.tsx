@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { PortalSection, useConfirmation, usePortal } from "@/app/portal-shell";
 import { useCallback, useEffect, useState } from "react";
 import { BoxScore, type Report } from "../league-data/box-score";
 
@@ -25,8 +27,9 @@ const labels = {
   rejected: "Rejected · resubmission requested",
   forfeited: "Forfeit", "double-forfeited": "Double forfeit",
 };
-const button = "min-h-11 rounded-lg border border-white/20 bg-white/5 px-4 py-2 font-bold disabled:opacity-50";
-const input = "min-h-11 w-full min-w-0 rounded-lg border border-white/20 bg-[#080d18] p-3";
+const button = "button button-outline";
+const primary = "button button-primary";
+const input = "mt-1";
 
 async function results<T>(body: Record<string, unknown>, signal?: AbortSignal, url = "/api/results"): Promise<T> {
   const response = await fetch(url, {
@@ -38,7 +41,65 @@ async function results<T>(body: Record<string, unknown>, signal?: AbortSignal, u
   return data;
 }
 
-function GameDetail({ game, refresh, staff,leadership,readOnly }: { game: Game; refresh: () => void; staff: boolean;leadership:boolean;readOnly:boolean }) {
+function isPregame(game: Game) {
+  return ["assigned", "proposed", "scheduled"].includes(game.state);
+}
+
+function EligibilityCheck({ game }: { game: Game }) {
+  const [eligibility, setEligibility] = useState<Eligibility>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function check() {
+    setBusy(true);
+    setError("");
+    setEligibility(undefined);
+    try {
+      setEligibility(await results<Eligibility>({ action: "pregame", game: game.id }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn’t check eligibility. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div className="space-y-3">
+    <button className={primary} disabled={busy} onClick={() => void check()}>
+      {busy ? "Checking…" : "Check roster eligibility"}
+    </button>
+    {error && <p className="text-amber-200" role="alert">{error}</p>}
+    <div role="status">
+      {eligibility && <>
+        <ul className="portal-list">
+          {(["home", "away"] as const).map(side => {
+            const { eligible, signedVerified } = eligibility[side];
+            return <li className="portal-row" key={side}>
+              <div>
+                <strong>{game[side].name}</strong>
+                <p className="text-sm text-slate-300">{signedVerified} signed and verified</p>
+              </div>
+              <span className={eligible < 5 ? "status is-warning" : "status is-positive"}>
+                {eligible} eligible{eligible < 5 && " · Fewer than five"}
+              </span>
+            </li>;
+          })}
+        </ul>
+        <p className="text-sm text-slate-300">Rosters and suspensions are checked again at tipoff.</p>
+      </>}
+    </div>
+  </div>;
+}
+
+function GameDetail({ game, refresh, staff, leadership, readOnly, checkEligibility, onStarted }: {
+  game: Game;
+  refresh: () => void;
+  staff: boolean;
+  leadership: boolean;
+  readOnly: boolean;
+  checkEligibility?: () => void;
+  onStarted?: () => void;
+}) {
+  const confirm = useConfirmation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [native,setNative] = useState<{name:string; text:string}[]>([]);
@@ -53,11 +114,10 @@ function GameDetail({ game, refresh, staff,leadership,readOnly }: { game: Game; 
   const [footageEvidence,setFootageEvidence]=useState("");
   const [noShow,setNoShow]=useState(false);
   const [participants,setParticipants]=useState<string[]>([]);
-  const [eligibility,setEligibility] = useState<Eligibility>();
   const pending = game.state === "pending" || game.state === "disputed";
   const official = game.state === "verified" || game.state === "corrected";
   const forfeited = game.state === "forfeited" || game.state === "double-forfeited";
-  const pregame = ["assigned","proposed","scheduled"].includes(game.state);
+  const pregame = isPregame(game);
   const violation = game.violations?.[0];
   const winner = violation === "home" ? "away" : "home";
   const margin = game.report ? game.report[winner] - game.report[violation] : 0;
@@ -85,18 +145,19 @@ function GameDetail({ game, refresh, staff,leadership,readOnly }: { game: Game; 
   function send(action: string, extra = {}) {
     void run(async () => {
       await results({ ...target, action, ...extra });
+      if (action === "start") onStarted?.();
       refresh();
     });
   }
 
-  function rule(action: string, extra = {}) {
+  async function rule(action: string, extra = {}) {
     if (!reason.trim() && !(action === "verify" && game.state === "pending" && !participants.length)) {
       setError("Enter the reason for this decision.");
       return;
     }
     const warning = action === "reject" ? "Both coaches will see your reason." :
       official || action === "dispute" ? "This removes the official result until staff approve it again." : "This decision will be recorded.";
-    if (window.confirm("Confirm " + action + " for this game? " + warning)) {
+    if (await confirm("Confirm " + action + " for this game? " + warning)) {
       send(action, { reason:reason.trim(), ...extra });
     }
   }
@@ -127,30 +188,21 @@ function GameDetail({ game, refresh, staff,leadership,readOnly }: { game: Game; 
   }
 
   return <div className="mt-5 space-y-4">
-    <p className="text-sm text-slate-300">{game.stage} · {staff ? "Staff review" : "You are " + game.side} · {game.tipoff
-      ? new Date(game.tipoff).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) + " (local time)"
-      : "Time to be agreed"}</p>
+    <p className="text-sm text-slate-300">
+      <span className="capitalize">{game.stage.replaceAll("-", " ")}</span> · {staff ? "Staff review" : game.side === "home" ? "Home game" : "Away game"}
+      {!checkEligibility && " · " + tipoff(game)}
+    </p>
     {game.deadline && <p className="text-sm text-slate-300">Deadline · {new Date(game.deadline).toLocaleString("en-US",{timeZone:"America/Chicago",dateStyle:"full",timeStyle:"short"})} Central time</p>}
-    {!staff && game.canProtest && <form className="space-y-2" onSubmit={e=>{e.preventDefault();rule("dispute");}}>
+    {!staff && game.canProtest && <details><summary>File a game protest</summary><form className="space-y-2" onSubmit={e=>{e.preventDefault();rule("dispute");}}>
       <label className="block">Game protest evidence<textarea className={input} value={reason} onChange={e=>setReason(e.target.value)} maxLength={1500} required /></label>
       <button className={button} disabled={busy}>File coach game protest</button><p className="text-sm">Protests must be filed within 24 hours of game completion.</p>
-    </form>}
-    {pregame && (!staff || events) && <div className="space-y-2">
-      <button className={button} disabled={busy} onClick={()=>void run(async()=>{
-        setEligibility(undefined);
-        setEligibility(await results<Eligibility>({action:"pregame",game:game.id}));
-      })}>Check roster eligibility</button>
-      {eligibility && <div role="status" className="space-y-1 text-sm">
-        {(["home","away"] as const).map(side=><p key={side}>
-          {game[side].name} · {eligibility[side].eligible} eligible of {eligibility[side].signedVerified} signed and verified
-          {eligibility[side].eligible<5 && " · Fewer than five eligible players"}
-        </p>)}
-        <p>Eligibility at the last check. Rosters and suspensions are captured again at tipoff.</p>
-      </div>}
-    </div>}
+    </form></details>}
+    {pregame && (!staff || events) && (checkEligibility
+      ? <button className={button} onClick={checkEligibility}>Check roster eligibility</button>
+      : <EligibilityCheck game={game} />)}
     {!staff && game.state === "proposed" && (game.proposedBy === game.side
       ? <p>Waiting for the opposing coach to confirm.</p>
-      : <button className={button} disabled={busy} onClick={() => send("confirm")}>Confirm proposed tipoff</button>)}
+      : <button className={primary} disabled={busy} onClick={() => send("confirm")}>Confirm proposed tipoff</button>)}
     {!staff && ["assigned","proposed"].includes(game.state) && (
       <form className="flex flex-wrap items-end gap-3" onSubmit={e => {
         e.preventDefault();
@@ -161,12 +213,12 @@ function GameDetail({ game, refresh, staff,leadership,readOnly }: { game: Game; 
         <label className="min-w-0">Tipoff in your local time
           <input type="datetime-local" className={input} name="time" required disabled={busy} />
         </label>
-        <button className={button} disabled={busy}>Propose tipoff</button>
+        <button className={primary} disabled={busy}>Propose tipoff</button>
       </form>
     )}
     {game.state === "scheduled" && (!staff || events) && (game.canStart
-      ? <button disabled={busy} className={button} onClick={() => {
-          if (window.confirm("Start this game and freeze both rosters and eligibility now?")) send("start");
+      ? <button disabled={busy} className={primary} onClick={async () => {
+          if (await confirm("Start this game and freeze both rosters and eligibility now?")) send("start");
         }}>Start game and capture rosters</button>
       : <p>Refresh at tipoff. The previous week must be closed before starting.</p>)}
     {game.rejection && <p className="text-amber-200">Returned to coaches · {game.rejection}</p>}
@@ -184,8 +236,8 @@ function GameDetail({ game, refresh, staff,leadership,readOnly }: { game: Game; 
       {game.violations.length === 1 && margin >= 30 && <p>Opponent decision · {game.choice ?? "Waiting for " + game[winner].name}</p>}
       {!staff && game.violations.length === 1 && margin >= 30 && game.side === winner &&
         <div className="flex flex-wrap gap-2">{(["replay","ffl"] as const).map(choice =>
-          <button className={button} disabled={busy} key={choice} onClick={() => {
-            if (window.confirm("Record your choice of " + choice + " for staff review?")) send("choose",{choice});
+          <button className={button} disabled={busy} key={choice} onClick={async () => {
+            if (await confirm("Record your choice of " + choice + " for staff review?")) send("choose",{choice});
           }}>Choose {choice === "ffl" ? "FFL" : choice}</button>)}</div>}
     </>}
     {staff && events && <>
@@ -204,18 +256,23 @@ function GameDetail({ game, refresh, staff,leadership,readOnly }: { game: Game; 
             {!!game.report?.lines.some(line=>line.zeroLine) && <fieldset className="w-full space-y-1"><legend>Confirm all-zero lines only with participation evidence in the decision reason</legend>
               {game.report.lines.filter(line=>line.zeroLine && line.player).map(line=><label key={line.player} className="block"><input type="checkbox" checked={participants.includes(line.player!)} onChange={e=>setParticipants(prev=>e.target.checked?[...prev,line.player!]:prev.filter(p=>p!==line.player))}/> {line.username}</label>)}
             </fieldset>}
-            <button className={button} disabled={!game.complete || (game.quarters<4 && !mercy)} onClick={()=>rule("verify",{mercy,participants})}>Approve result</button>
+            <button className={primary} disabled={!game.complete || (game.quarters<4 && !mercy)} onClick={()=>rule("verify",{mercy,participants})}>Approve result</button>
             <button className={button} onClick={()=>rule("reject")}>Reject and request resubmission</button>
           </>}
           {leadership && (official || forfeited) && <button className={button} onClick={()=>rule("dispute")}>Dispute and withhold result</button>}
-          {game.canForfeit && <>
-            <label className="block w-full"><input type="checkbox" checked={noShow} onChange={e=>setNoShow(e.target.checked)}/> No-show claim (document evidence in decision reason)</label>
-            {(["home","away"] as const).map(winner=><button className={button} key={winner}
-              onClick={()=>rule("forfeit",{winner,noShow,evidence:reason})}>Forfeit · {game[winner].name} wins</button>)}
-            <button className={button} onClick={()=>rule("double-forfeit",{noShow,evidence:reason})}>Record double forfeit</button>
-          </>}
+          {game.canForfeit && <details className="w-full">
+            <summary>Forfeits and no-shows</summary>
+            <label className="mt-2 mb-4 block">
+              <input type="checkbox" checked={noShow} onChange={e => setNoShow(e.target.checked)} /> No-show claim (include evidence in the decision reason)
+            </label>
+            <div className="portal-actions">
+              {(["home", "away"] as const).map(winner => <button className={button} key={winner}
+                onClick={() => rule("forfeit", { winner, noShow, evidence: reason })}>Forfeit · {game[winner].name} wins</button>)}
+              <button className={button} onClick={() => rule("double-forfeit", { noShow, evidence: reason })}>Record double forfeit</button>
+            </div>
+          </details>}
           {leadership && game.state==="double-forfeited" && game.stage!=="regular" && <div className="w-full space-y-2"><p>Playoff advancement requires leadership adjudication.{game.advanceSchool && " Advancement recorded."}</p>{(["home","away"] as const).map(side=><button key={side} className={button} disabled={!reason.trim()} onClick={()=>void run(async()=>{
-            if (!window.confirm("Record playoff advancement for "+game[side].name+"?")) return;
+            if (!await confirm("Record playoff advancement for "+game[side].name+"?")) return;
             await results({action:"resolveDoubleForfeit",game:game.id,winner:game[side].id,reason},undefined,"/api/competition");refresh();
           })}>Advance {game[side].name}</button>)}</div>}
           {leadership && (pending || official) && (["home","away"] as const).filter(side=>!game.violations.includes(side)).map(side=>
@@ -252,7 +309,7 @@ function GameDetail({ game, refresh, staff,leadership,readOnly }: { game: Game; 
           <input type="number" required name={"file"+i} min={1} max={4} className={input} />
         </label>)}
         {native.length>1 && <p>Check the file order. Use consecutive segments only. Cumulative exports would count earlier stats twice.</p>}
-        <button className={button}>Preview box score</button>
+        <button className={primary}>Preview box score</button>
       </fieldset>
     </form>}
     {draft && preview && <>
@@ -262,10 +319,10 @@ function GameDetail({ game, refresh, staff,leadership,readOnly }: { game: Game; 
       {preview.review && <p className="text-amber-200">A suspended player has an all-zero line. Staff must review participation.</p>}
       {preview.violations.map(side => <p className="text-amber-200" key={side}>{game[side].name} has suspended player activity. Staff must resolve it.</p>)}
       <p className="text-sm">Only staff can correct or approve a submitted result. Approval is required for official stats, standings and Elo.</p>
-      <button disabled={busy} className={button} onClick={() => {
+      <button disabled={busy} className={primary} onClick={async () => {
         const upload = { exports: draft.files, timing: draft.timing };
         if (staff) return rule("correct", upload);
-        if (window.confirm("Submit " + game.home.name + " " + preview.home + " – " + preview.away + " " + game.away.name + " for staff review?")) {
+        if (await confirm("Submit " + game.home.name + " " + preview.home + " – " + preview.away + " " + game.away.name + " for staff review?")) {
           send("submit", upload);
         }
       }}>{staff ? "Save correction for review" : game.state === "rejected" ? "Resubmit corrected report" : "Submit score and statistics"}</button>
@@ -278,11 +335,12 @@ function GameDetail({ game, refresh, staff,leadership,readOnly }: { game: Game; 
 function SeasonActions({schedule,refresh}:{schedule:Schedule;refresh:()=>void}) {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
+  const confirm = useConfirmation();
   const season=schedule.initialize ?? schedule.season;
   const week=schedule.nextWeek??schedule.progress?.week;
   if (!season || (!schedule.initialize && !week)) return null;
   async function apply(action:string,warning:string,extra:Record<string,unknown>={}) {
-    if (busy || !window.confirm(warning)) return;
+    if (busy || !await confirm(warning)) return;
     setBusy(true);
     setError("");
     try {
@@ -292,28 +350,41 @@ function SeasonActions({schedule,refresh}:{schedule:Schedule;refresh:()=>void}) 
       setError(e instanceof Error ? e.message : "Refresh before retrying.");
     } finally { setBusy(false); }
   }
-  return <div className="mt-4 space-y-2">
+  return <div className="mt-4 space-y-4">
+    <div className="portal-actions empty:hidden">
     {schedule.initialize && <button disabled={busy} className={button} onClick={()=>void apply("initialize","Generate 224 regional games and publish opening rankings?")}>Generate season {season}</button>}
     {!schedule.initialize && schedule.nextWeek && schedule.nextWeek<=19 && <button disabled={busy || !schedule.progress?.canClose} className={button} onClick={()=>void apply("close","Close the completed week and publish rankings?")}>Close week {week}</button>}
     {schedule.nextWeek && schedule.nextWeek>=15 && schedule.nextWeek<=19 && !schedule.progress?.assigned && <button className={button} disabled={busy} onClick={()=>void apply("assignPlayoffs","Assign the next fixed playoff round from official results?")}>Assign playoff round {week}</button>}
-    {schedule.progress?.bracketHeld && schedule.nextWeek && <><p role="alert">Bracket advancement requires review. Only unstarted assignments can be repaired.</p>
-      <button className={button} disabled={busy} onClick={()=>{const reason=window.prompt("Document the bracket repair reason");if(reason?.trim())void apply("assignPlayoffs","Repair pristine assignments?",{repair:true,reason});}}>Review and repair bracket</button></>}
     {schedule.nextWeek===20 && <button className={button} disabled={busy} onClick={()=>void apply("archive","Archive this season after both championships and all disputes are finalized?")}>Archive season {season}</button>}
+    </div>
+    {schedule.progress?.bracketHeld && schedule.nextWeek && <>
+      <p role="alert">Bracket advancement requires review. Only unstarted assignments can be repaired.</p>
+      <details>
+        <summary>Review and repair bracket</summary>
+        <form className="space-y-3" onSubmit={e => {
+          e.preventDefault();
+          const reason = String(new FormData(e.currentTarget).get("reason") ?? "").trim();
+          if (reason) void apply("assignPlayoffs", "Repair pristine assignments?", { repair: true, reason });
+        }}>
+          <label className="portal-field">Reason for repair<textarea required name="reason" /></label>
+          <button className={button} disabled={busy}>Repair bracket</button>
+        </form>
+      </details>
+    </>}
     {schedule.progress?.archiveReadyAt && <p className="text-sm text-slate-300">Final protest window closes {new Date(schedule.progress.archiveReadyAt).toLocaleString()}.</p>}
-    {schedule.canExtend && week && week<=19 && <form className="space-y-2" onSubmit={e=>{e.preventDefault();const data=new FormData(e.currentTarget);const until=new Date(String(data.get("until")));if(Number.isFinite(until.getTime()))void apply("extend","Record a documented extension?",{until:until.toISOString(),reason:data.get("reason")});}}>
+    {schedule.canExtend && week && week<=19 && <details><summary>Extend this week’s deadline</summary><form className="space-y-2" onSubmit={e=>{e.preventDefault();const data=new FormData(e.currentTarget);const until=new Date(String(data.get("until")));if(Number.isFinite(until.getTime()))void apply("extend","Record a documented extension?",{until:until.toISOString(),reason:data.get("reason")});}}>
       <label className="block">Extend week {week} deadline (local time)<input className={input} type="datetime-local" name="until" required/></label>
       <label className="block">Reason<textarea className={input} name="reason" maxLength={1500} required/></label><button className={button} disabled={busy}>Record extension</button>
-    </form>}
+    </form></details>}
     {error && <p role="alert">{error}</p>}
   </div>;
 }
 
-export default function GameReports({ school }: { school: string | null }) {
+export function useSchedule(school: string | null) {
   const [schedule, setSchedule] = useState<Schedule>();
   const [selected, setSelected] = useState("");
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
-  const [filter,setFilter] = useState("All games");
   const refresh = useCallback(() => {
     setSchedule(undefined);
     setError("");
@@ -326,7 +397,7 @@ export default function GameReports({ school }: { school: string | null }) {
       if (data.school !== school) throw new Error("Assignment changed. Reload the portal.");
       if (controller.signal.aborted) return;
       setSelected(id => data.games.some(g => g.id === id) ? id :
-        (data.games.find(g => school ? g.state === "playing" : ["pending","disputed"].includes(g.state)) ?? data.games[0])?.id ?? "");
+        (data.games.find(g => school ? ["playing", "rejected"].includes(g.state) : ["pending","disputed"].includes(g.state)) ?? data.games[0])?.id ?? "");
       setSchedule(data);
       setError("");
     }).catch(e => {
@@ -341,37 +412,185 @@ export default function GameReports({ school }: { school: string | null }) {
       controller.abort();
     };
   }, [school, revision]);
-  const games = schedule?.games ?? [];
-  const needsReview = (g:Game) => ["pending","disputed","rejected"].includes(g.state);
-  const visible = games.filter(g=>filter==="All games" || (filter==="Needs review" ? needsReview(g) :
-    filter==="Current week" ? g.week===schedule?.progress?.week : ["verified","corrected","forfeited","double-forfeited"].includes(g.state)));
-  const game = visible.find(g => g.id === selected) ?? visible[0];
-  return <section className="mt-8 min-w-0 rounded-2xl border border-white/10 bg-[#101827] p-5 wrap-anywhere sm:p-7">
+  return { schedule, selected, setSelected, error, refresh };
+}
+
+type ScheduleState = ReturnType<typeof useSchedule>;
+
+function tipoff(game: Game) {
+  if (!game.tipoff) return "Time to be agreed";
+  return new Date(game.tipoff).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) + " local time";
+}
+
+function MatchStatus({ game }: { game: Game }) {
+  const tone = ["verified", "corrected", "scheduled"].includes(game.state) ? "is-positive"
+    : ["playing", "pending", "disputed", "proposed"].includes(game.state) ? "is-warning"
+    : game.state === "rejected" ? "is-negative" : "";
+  return <span className={"status " + tone}>{labels[game.state]}</span>;
+}
+
+function ScheduleHeading({ title, schedule, refresh, error }: ScheduleState & { title: string }) {
+  return <>
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="text-2xl font-bold">Game reports{schedule?.season ? " · Season " + schedule.season : ""}</h2>
+      <div>
+        {schedule?.season && <p className="eyebrow mb-1">Season {schedule.season}</p>}
+        <h2 className="portal-title">{title}</h2>
+      </div>
       <button className={button} onClick={refresh}>Refresh games</button>
     </div>
-    {schedule?.progress && <div className="mt-4 rounded-lg border border-white/10 p-4" role="status">
-      <h3 className="font-bold">Week {schedule.progress.week} · {schedule.progress.official} of {schedule.progress.assigned} games official</h3>
-      <p className="text-sm text-slate-300">{schedule.progress.closedWeek ? `Manually closed through week ${schedule.progress.closedWeek}. ` : "Opening rankings published. "}
-        {schedule.progress.unresolved} unresolved games through this week. {schedule.progress.canClose ? "Ready for manual closure." : "Closure pending."}</p>
-      {schedule.progress.deadline && <p className="text-sm">Deadline {new Date(schedule.progress.deadline).toLocaleString("en-US",{timeZone:"America/Chicago",dateStyle:"medium",timeStyle:"short"})} Central time</p>}
-    </div>}
-    {school === null && schedule && <SeasonActions schedule={schedule} refresh={refresh} />}
-    {school === null && !!games.length && <label className="mt-4 block">Show games
-      <select className={input} value={filter} onChange={e=>setFilter(e.target.value)}>
-        <option>All games</option><option>Current week</option><option>Needs review</option><option>Official results</option>
-      </select>
-    </label>}
-    {!game && <p className="mt-4" role="status">{error || (schedule ? "No games in this view." : "Loading games…")}</p>}
-    {game && <>
-      <label className="mt-4 block">{school ? "Assigned game" : "Select a report"}
-        <select className={input} value={game.id} onChange={e => setSelected(e.target.value)}>
-          {visible.map(g => <option key={g.id} value={g.id}>Week {g.week} · {g.away.name} at {g.home.name} · {labels[g.state]}</option>)}
+    {!schedule && <p className="mt-3" role={error ? "alert" : "status"}>{error || "Loading games…"}</p>}
+  </>;
+}
+
+function SelectGame({ label, games, game, onSelect }: {
+  label: string;
+  games: Game[];
+  game: Game;
+  onSelect: (id: string) => void;
+}) {
+  return <label className="portal-field">
+    {label}
+    <select value={game.id} onChange={e => onSelect(e.target.value)}>
+      {games.map(g => <option key={g.id} value={g.id}>
+        Week {g.week} · {g.away.name} at {g.home.name} · {labels[g.state]}
+      </option>)}
+    </select>
+  </label>;
+}
+
+export function ScheduleSummary({ schedule, error, refresh }: ScheduleState) {
+  if (!schedule) return <p role="status" className="mb-5 text-sm">
+    {error || "Checking your schedule…"} {error && <button className={button} onClick={refresh}>Refresh games</button>}
+  </p>;
+  const next = schedule.games.find(isPregame);
+  const reports = schedule.games.filter(g => ["playing", "rejected"].includes(g.state));
+  return <div className="portal-row mb-5">
+    <div>
+      <p className="eyebrow mb-2">Up next{next && " · Week " + next.week}</p>
+      {next ? <>
+        <strong className="text-lg">{next.side === "home" ? "Home vs. " + next.away.name : "Away at " + next.home.name}</strong>
+        <p className="mt-1 text-sm text-slate-300">{labels[next.state]} · {tipoff(next)}</p>
+      </> : <p>No upcoming games assigned.</p>}
+    </div>
+    <div className="portal-actions">
+      <a className={button} href="#upcoming">Upcoming games</a>
+      {!!reports.length && <a className={primary} href="#game-reports">Reports due ({reports.length})</a>}
+    </div>
+  </div>;
+}
+
+export function CoachSchedule(state: ScheduleState) {
+  const { navigate } = usePortal();
+  const [eligibilityId, setEligibilityId] = useState("");
+  const { schedule, refresh, setSelected } = state;
+  const upcoming = schedule?.games.filter(isPregame) ?? [];
+  const target = upcoming.find(g => g.id === eligibilityId) ?? upcoming[0];
+
+  return <>
+    <PortalSection id="upcoming">
+      <div className="portal-panel space-y-5">
+        <ScheduleHeading {...state} title="Upcoming games" />
+        {schedule && !upcoming.length && <p role="status">No upcoming games assigned.</p>}
+        <div className="divide-y divide-white/10">
+          {upcoming.map(game => (
+            <details key={game.id} name="coach-matchups" className="py-2 open:pb-5">
+              <summary className="cursor-pointer">
+                Week {game.week} · {game.away.name} at {game.home.name}
+                <span className="mt-2 flex flex-wrap items-center gap-3">
+                  <MatchStatus game={game} />
+                  <span className="text-sm font-normal text-slate-300">{tipoff(game)}</span>
+                </span>
+              </summary>
+              <GameDetail key={game.version} game={game} refresh={refresh} staff={false}
+                leadership={false} readOnly={false}
+                checkEligibility={() => { setEligibilityId(game.id); navigate("eligibility"); }}
+                onStarted={() => { setSelected(game.id); navigate("game-reports"); }} />
+            </details>
+          ))}
+        </div>
+      </div>
+    </PortalSection>
+    <PortalSection id="eligibility">
+      <div className="portal-panel space-y-5">
+        <ScheduleHeading {...state} title="Roster eligibility" />
+        <p className="text-sm text-slate-300">Each school needs five eligible players at tipoff. Check both teams before starting a game.</p>
+        {schedule && (target ? <>
+          <SelectGame label="Upcoming game" games={upcoming} game={target} onSelect={setEligibilityId} />
+          <EligibilityCheck key={target.id + ":" + target.version} game={target} />
+        </> : <p>No upcoming games to check.</p>)}
+        <a className="button button-quiet" href="#upcoming">Back to upcoming games</a>
+      </div>
+    </PortalSection>
+    <ReportPanel {...state} staff={false} />
+  </>;
+}
+
+function ReportPanel({ staff, ...state }: ScheduleState & { staff: boolean }) {
+  const { schedule, selected, setSelected, refresh } = state;
+  const [filter, setFilter] = useState("All games");
+  const games = schedule?.games ?? [];
+  const visible = games.filter(g => {
+    if (!staff) return !isPregame(g);
+    if (filter === "Needs review") return ["pending", "disputed", "rejected"].includes(g.state);
+    if (filter === "Current week") return g.week === schedule?.progress?.week;
+    if (filter === "Official results") return ["verified", "corrected", "forfeited", "double-forfeited"].includes(g.state);
+    return true;
+  });
+  const game = visible.find(g => g.id === selected) ??
+    visible.find(g => !staff && ["playing", "rejected"].includes(g.state)) ?? visible[0];
+
+  return <PortalSection id="game-reports">
+    <div className="portal-panel space-y-5">
+      <ScheduleHeading {...state} title="Game reports" />
+      {staff && !!games.length && <label className="portal-field">
+        Show games
+        <select value={filter} onChange={e => setFilter(e.target.value)}>
+          <option>All games</option><option>Current week</option><option>Needs review</option><option>Official results</option>
         </select>
-      </label>
-      <h3 className="mt-4 font-bold" role="status">{game.away.name} at {game.home.name} · {labels[game.state]}</h3>
-      <GameDetail key={game.id + ":" + game.version} game={game} refresh={refresh} staff={school === null} leadership={schedule?.leadership===true} readOnly={schedule?.readOnly===true} />
-    </>}
-  </section>;
+      </label>}
+      {schedule && !game && <p role="status">{staff
+        ? "No games in this view."
+        : <>No games to report. <a href="#upcoming" className="underline">View upcoming games</a></>}
+      </p>}
+      {game && <>
+        <SelectGame label={staff ? "Select a report" : "Assigned game"} games={visible} game={game} onSelect={setSelected} />
+        <div className="portal-row" role="status">
+          <h3 className="text-lg font-bold">{game.away.name} at {game.home.name}</h3>
+          <MatchStatus game={game} />
+        </div>
+        <GameDetail key={game.id + ":" + game.version} game={game} refresh={refresh} staff={staff}
+          leadership={schedule?.leadership === true} readOnly={schedule?.readOnly === true} />
+      </>}
+    </div>
+  </PortalSection>;
+}
+
+export default function GameReports({ school }: { school: null }) {
+  const state = useSchedule(school);
+  const { schedule, refresh } = state;
+  const progress = schedule?.progress;
+
+  return <>
+    <ReportPanel {...state} staff />
+    <PortalSection id="season">
+      <div className="portal-panel space-y-5">
+        <ScheduleHeading {...state} title="Season management" />
+        {progress ? <div className="space-y-2" role="status">
+          <h3 className="font-bold">Week {progress.week} · {progress.official} of {progress.assigned} games official</h3>
+          <p className="text-sm text-slate-300">
+            {progress.closedWeek ? "Closed through week " + progress.closedWeek + ". " : "Opening rankings published. "}
+            {progress.unresolved} unresolved games through this week. {progress.canClose ? "Ready for manual closure." : "Closure pending."}
+          </p>
+          {progress.deadline && <p className="text-sm">
+            Deadline · {new Date(progress.deadline).toLocaleString("en-US", { timeZone: "America/Chicago", dateStyle: "medium", timeStyle: "short" })} Central time
+          </p>}
+        </div> : schedule && <p>No season in progress.</p>}
+        {schedule && <SeasonActions schedule={schedule} refresh={refresh} />}
+        <div className="portal-actions">
+          <Link className={button} href="/rankings">Rankings</Link>
+          <Link className={button} href="/championships">Championships</Link>
+        </div>
+      </div>
+    </PortalSection>
+  </>;
 }
