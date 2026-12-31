@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import court from "../public/nhba-court-hero.png";
+import logo from "../public/nhba-logo.png";
 import "./league.css";
 
 type LeaguePageProps = {
@@ -18,8 +18,8 @@ export function LeaguePage({
   return (
     <main className="league-page">
       <header className="league-banner">
-        <Image src={court} placeholder="blur" alt="" fill sizes="100vw" loading="eager" />
         <div className="page-container">
+          <Image src={logo} alt="" sizes="(max-width: 760px) 300px, 520px" loading="eager" />
           <div className="league-kicker">
             <Link href={back.href}><span aria-hidden="true">← </span>{back.label}</Link>
             <span className="eyebrow">{eyebrow}</span>

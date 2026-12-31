@@ -127,7 +127,7 @@ export default function AwardsPage() {
               <li
                 key={award.abbreviation}
                 className={index === 0
-                  ? "flex flex-col justify-center rounded-xl border border-white/15 bg-linear-to-br from-[#243553] to-[#0e1626] p-6 sm:col-span-2 lg:col-span-1 lg:row-span-2"
+                  ? "league-block flex flex-col justify-center sm:col-span-2 lg:col-span-1 lg:row-span-2"
                   : "league-block"}
               >
                 {index === 0 && <Trophy />}

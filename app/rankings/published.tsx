@@ -65,7 +65,7 @@ export default function Published() {
         <FieldSelect label="Region" options={["All regions",...regions]} value={region} onChange={setRegion} />
         <FieldSelect label="Division" options={divisions} value={division} onChange={setDivision} />
       </div>
-      <p className="league-copy">{region==="All regions" ? "National ranks follow published Elo and the approved tiebreakers." : "Regional standings use weighted regular-season win percentage. Division II wins against Division I count 1.25; losses count 0.75. Records remain unweighted."}</p>
+      <p className="league-copy mt-3">{region==="All regions" ? "National ranks follow published Elo and the approved tiebreakers." : "Regional standings use weighted regular-season win percentage. Division II wins against Division I count 1.25 and losses count 0.75. Records remain unweighted."}</p>
     </section>}
     <Rankings feed={feed} regional={region!=="All regions"} pending={<SchoolBrowser rankings />} />
   </>;

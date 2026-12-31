@@ -1,25 +1,26 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { getCoachRoster } from "@/lib/roster/service";
+import { PortalSection, useConfirmation } from "@/app/portal-shell";
+import { CoachSchedule, ScheduleSummary, useSchedule } from "./game-reports";
 
 type Roster = Awaited<ReturnType<typeof getCoachRoster>>;
 type Action = { action: "release" | "retry" | "revoke" | "offer"; id: string; name: string };
 type Directory = { state: "loading" | "error" | "denied" } | { state: "ready"; roster: Roster };
 
 const endpoint = "/api/coach/roster";
-const panel = "min-w-0 rounded-2xl border border-white/10 bg-[#101827] p-5 sm:p-7";
-const button = "min-h-11 cursor-pointer rounded-lg border border-white/20 bg-white/5 px-4 py-2 text-sm font-bold hover:border-white/50 disabled:cursor-wait disabled:opacity-50";
+const button = "button button-outline";
 
 export default function CoachRosterPanel({ school }: { school: string }) {
   const router = useRouter();
   const [directory, setDirectory] = useState<Directory>({ state: "loading" });
   const [revision, setRevision] = useState(0);
-  const [confirmation, setConfirmation] = useState<Action | null>(null);
+  const confirm = useConfirmation();
+  const games = useSchedule(school);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; text: string } | null>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -62,8 +63,6 @@ export default function CoachRosterPanel({ school }: { school: string }) {
 
   useEffect(() => {
     function recheckAccess() {
-      dialog.current?.close();
-      setConfirmation(null);
       setNotice(null);
       refresh();
     }
@@ -100,141 +99,155 @@ export default function CoachRosterPanel({ school }: { school: string }) {
     }
   }
 
-  function confirm(action: Action) {
-    setConfirmation(action);
-    dialog.current?.showModal();
+  async function request(action: Action) {
+    const name = action.name;
+    const prompts = {
+      release: ["Allow " + name + " to transfer? The player stays on your roster until the transfer is complete.", "Grant release"],
+      offer: ["Send " + name + " a signing offer to join " + school + "?", "Send offer"],
+      revoke: ["Withdraw the pending signing offer for " + name + "?", "Revoke offer"],
+      retry: null,
+    };
+    const prompt = prompts[action.action];
+    if (!prompt || await confirm(prompt[0], prompt[1])) await submit(action);
   }
 
   const roster = directory.state === "ready" ? directory.roster : null;
-  const isOffer = confirmation?.action === "offer";
-
-  return (
-    <section className="mt-8 space-y-4 wrap-anywhere" aria-label="Roster management">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-2xl font-black tracking-tight">Roster management</h2>
-          {roster && <p className="mt-1 text-sm text-slate-300">Head coach · {roster.headCoach ?? "Not listed"}</p>}
-        </div>
-        {roster && <button type="button" className={button} disabled={saving} onClick={refresh}>Refresh roster</button>}
-      </div>
-
-      <div role="status" className="text-sm text-slate-200 empty:hidden">
-        {saving ? "Processing your request…" : notice && (
-          <p className={notice.error ? "text-amber-200" : "text-emerald-200"}>{notice.text}</p>
-        )}
-      </div>
-      {directory.state === "loading" && (
-        <div className="feed-loading" role="status">
-          <span className="sr-only">Loading your roster and applications…</span>
-          <span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" />
-        </div>
+  const pending = roster?.applications.filter(player => player.pendingOffer).length ?? 0;
+  const feedback = (
+    <div className="space-y-2 text-sm empty:hidden">
+      {saving ? <p role="status">Processing your request…</p> : notice && (
+        <p role="status" className={notice.error ? "text-amber-200" : "text-emerald-200"}>{notice.text}</p>
       )}
+      {directory.state === "loading" && <p role="status">Loading roster and applications…</p>}
       {directory.state === "denied" && (
-        <p className="feed-notice" role="alert">
-          Your coaching access could not be confirmed. Sign in with your assigned account.
-          <a className="font-bold underline" href="/coach/login">Coach login</a>
+        <p role="alert">
+          Couldn’t confirm your coaching access. <a className="underline" href="/coach/login">Sign in with your assigned account</a>
         </p>
       )}
-      {directory.state === "error" && (
-        <div className="feed-notice" role="alert">
-          Couldn’t load your roster or applications.
-          <button type="button" onClick={refresh}>Try again</button>
-        </div>
+      {directory.state === "error" && <p role="alert">Couldn’t load your roster or applications. Try refreshing.</p>}
+      {roster && roster.issues.length > 0 && (
+        <ul className="space-y-1 text-amber-200" role="status">
+          {roster.issues.map((issue, index) => <li key={index}>{issue}</li>)}
+        </ul>
       )}
-      {roster && (
-        <>
-          {roster.issues.length > 0 && (
-            <ul className="space-y-1 rounded-xl border border-amber-300/30 bg-amber-300/5 p-4 text-sm text-amber-100" role="status">
-              {roster.issues.map((issue, index) => <li key={index}>{issue}</li>)}
+    </div>
+  );
+  const refreshButton = (
+    <button type="button" className={button} disabled={saving || directory.state === "loading"} onClick={refresh}>
+      Refresh roster
+    </button>
+  );
+
+  return <>
+    <PortalSection id="roster">
+      <ScheduleSummary {...games} />
+      <div className="portal-panel space-y-4" aria-busy={saving}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="portal-title">Team roster{roster && " · " + roster.players.length}</h2>
+            {roster && <p className="mt-1 text-sm text-slate-300">Head coach · {roster.headCoach ?? "Not listed"}</p>}
+          </div>
+          <div className="portal-actions">
+            {refreshButton}
+            <a className="button button-primary" href="#recruitment">
+              Recruitment{roster && " (" + roster.applications.length + ")"}
+            </a>
+          </div>
+        </div>
+        {feedback}
+        {roster && <>
+          <p className="text-sm leading-6 text-slate-300">
+            {roster.releaseOpen === true
+              ? "Grant a release to allow a transfer. The player stays on your roster until the transfer is complete."
+              : roster.releaseOpen === false
+                ? "Player releases are closed for your school."
+                : "Release status is unavailable. Refresh the roster to check again."}
+          </p>
+          {!roster.players.length ? <p>No signed players yet.</p> : (
+            <ul className="portal-list">
+              {roster.players.map(player => (
+                <li className="portal-row" key={player.id}>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <strong>{player.name}</strong>
+                    <span className={player.releaseGranted ? "status" : "status is-positive"}>
+                      {player.releaseGranted ? "Release granted" : "Signed"}
+                    </span>
+                    {player.syncPending && <span className="status is-warning">Discord sync pending</span>}
+                  </div>
+                  {roster.canManage && <div className="portal-actions empty:hidden">
+                    {player.syncPending && (
+                      <button className={button} disabled={saving}
+                        onClick={() => void request({ action: "retry", id: player.id, name: player.name })}>
+                        Retry Discord sync<span className="sr-only"> for {player.name}</span>
+                      </button>
+                    )}
+                    {roster.releaseOpen === true && !player.releaseGranted && (
+                      <button className="button button-quiet" disabled={saving}
+                        onClick={() => void request({ action: "release", id: player.id, name: player.name })}>
+                        Grant release<span className="sr-only"> for {player.name}</span>
+                      </button>
+                    )}
+                  </div>}
+                </li>
+              ))}
             </ul>
           )}
-          <div className="grid items-start gap-5 lg:grid-cols-2" aria-busy={saving}>
-            <section className={panel}>
-              <h3 className="text-xl font-bold">Team roster</h3>
-              <p className="mt-2 text-sm leading-6 text-slate-300">
-                {roster.releaseOpen === true
-                  ? "A release allows a transfer. The player stays on your roster until the transfer is complete."
-                  : roster.releaseOpen === false
-                    ? "Player releases are closed for your school."
-                    : "Release status is unavailable. Refresh the roster to check again."}
-              </p>
-              {!roster.players.length && <p className="feed-notice mt-5">No signed players to display.</p>}
-              <ul className="mt-5 divide-y divide-white/10">
-                {roster.players.map((player) => (
-                  <li className="grid gap-3 py-4" key={player.id}>
-                    <strong>{player.name}</strong>
-                    {player.releaseGranted && <p className="text-sm text-slate-300">Release granted</p>}
-                    {player.syncPending && <p className="text-sm text-amber-200">Discord sync pending</p>}
-                    <div className="flex flex-wrap gap-2 empty:hidden">
-                      {roster.canManage && roster.releaseOpen === true && !player.releaseGranted && (
-                        <button type="button" className={button} disabled={saving}
-                          onClick={() => confirm({ action: "release", id: player.id, name: player.name })}>
-                          Grant release<span className="sr-only"> for {player.name}</span>
+        </>}
+      </div>
+    </PortalSection>
+
+    <PortalSection id="recruitment">
+      <div className="portal-panel space-y-4" aria-busy={saving}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="portal-title">Recruitment</h2>
+            {roster && <p className="mt-1 text-sm text-slate-300">
+              {roster.applications.length - pending} awaiting review · {pending} offers pending
+            </p>}
+          </div>
+          {refreshButton}
+        </div>
+        {feedback}
+        {roster && <>
+          <p className="text-sm leading-6 text-slate-300">
+            {roster.recruitmentOpen === true
+              ? "Players have 48 hours to accept a signing offer in their portal."
+              : roster.recruitmentOpen === false
+                ? "Recruitment is closed. You can still review applications and revoke pending offers."
+                : "Recruitment status is unavailable. Refresh the roster to check again."}
+          </p>
+          {!roster.applications.length ? <p>No applications yet.</p> : (
+            <ul className="portal-list" aria-label="Applications">
+              {roster.applications.map(application => (
+                <li key={application.id} className="portal-row">
+                  <div>
+                    <strong>{application.name}</strong>
+                    <p className="text-sm text-slate-300">{application.grade} · {application.position}</p>
+                  </div>
+                  <div className="portal-actions">
+                    {application.pendingOffer ? <>
+                      <span className="status is-warning">Offer pending</span>
+                      {roster.canManage && (
+                        <button className={button} disabled={saving}
+                          onClick={() => void request({ action: "revoke", id: application.id, name: application.name })}>
+                          Revoke offer<span className="sr-only"> for {application.name}</span>
                         </button>
                       )}
-                      {roster.canManage && player.syncPending && (
-                        <button type="button" className={button} disabled={saving}
-                          onClick={() => void submit({ action: "retry", id: player.id, name: player.name })}>
-                          Retry Discord sync<span className="sr-only"> for {player.name}</span>
-                        </button>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
-            <section className={panel}>
-              <h3 className="text-xl font-bold">Applications</h3>
-              <p className="mt-2 text-sm leading-6 text-slate-300">
-                {roster.recruitmentOpen === true
-                  ? "Send a signing offer for the player to review. Offers require player acceptance."
-                  : roster.recruitmentOpen === false
-                    ? "Recruitment is closed for your school. You can still review applications and revoke pending offers."
-                    : "Recruitment status is unavailable. Refresh the roster to check again."}
-              </p>
-              {!roster.applications.length && <p className="feed-notice mt-5">No applications to display.</p>}
-              <ul className="mt-5 divide-y divide-white/10">
-                {roster.applications.map((application) => (
-                  <li key={application.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
-                    <div><strong>{application.name}</strong><p className="text-sm text-slate-300">{application.grade} · {application.position}</p></div>
-                    {roster.canManage && application.pendingOffer && (
-                      <button type="button" className={button} disabled={saving} onClick={() => {
-                        if (window.confirm("Revoke this offer?")) void submit({ action: "revoke", id: application.id, name: application.name });
-                      }}>Revoke offer</button>
-                    )}
-                    {application.pendingOffer ? <span className="text-sm text-amber-200">Offer pending</span> : roster.canManage && roster.recruitmentOpen === true && (
-                      <button type="button" className={button} disabled={saving}
-                        onClick={() => confirm({ action: "offer", id: application.id, name: application.name })}>
+                    </> : roster.canManage && roster.recruitmentOpen === true && (
+                      <button className="button button-primary" disabled={saving}
+                        onClick={() => void request({ action: "offer", id: application.id, name: application.name })}>
                         Send offer<span className="sr-only"> to {application.name}</span>
                       </button>
                     )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          </div>
-        </>
-      )}
-
-      <dialog ref={dialog} onClose={() => setConfirmation(null)} aria-labelledby="confirm-heading" aria-describedby="confirm-details"
-        className="m-auto w-[min(90vw,28rem)] rounded-2xl border border-white/15 bg-[#101827] p-6 text-white backdrop:bg-black/75">
-        <h3 className="text-xl font-bold" id="confirm-heading">{isOffer ? "Send signing offer?" : "Grant release?"}</h3>
-        <p className="mt-3 text-sm leading-6 text-slate-300" id="confirm-details">
-          {isOffer ? <>Send <strong>{confirmation?.name}</strong> an offer to join your school?</> : (
-            <>Allow <strong>{confirmation?.name}</strong> to transfer? This gives your approval and keeps the player on the current roster.</>
+                  </div>
+                </li>
+              ))}
+            </ul>
           )}
-        </p>
-        <div className="mt-6 flex flex-wrap gap-3">
-          <button type="button" className={button} onClick={() => dialog.current?.close()}>Cancel</button>
-          <button type="button" className="min-h-11 cursor-pointer rounded-lg bg-[#c92540] px-4 text-sm font-bold hover:bg-[#ae1f35]"
-            disabled={!confirmation || saving} onClick={() => {
-              dialog.current?.close();
-              if (confirmation) void submit(confirmation);
-            }}>
-            {isOffer ? "Send offer" : "Grant release"}
-          </button>
-        </div>
-      </dialog>
-    </section>
-  );
+        </>}
+      </div>
+    </PortalSection>
+
+    <CoachSchedule {...games} />
+  </>;
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import { AccountNotice, discordInvite } from "./account-notice";
 
 type AccountStatus = {
   signedIn: boolean;
@@ -115,62 +115,77 @@ export default function AccountConnectionPanel({
     }
   }
 
-  return (
-    <section className="mb-8 rounded-2xl border border-white/10 bg-[#101827] p-6 sm:p-8">
-      <div className="mb-5">
-        <p className="text-xs font-bold uppercase tracking-widest text-red-500">Account Verification</p>
-        <h2 className="mt-2 text-xl font-black">Connect Discord and Roblox</h2>
-        <p className="mt-2 text-sm leading-6 text-gray-400">
-          NHBA saves your account IDs and usernames when you connect, even if
-          you don’t apply. The bot uses your Discord ID to verify your server role.
-        </p>
-        <p className="mt-2 text-sm leading-6 text-gray-400">
-          You must be 13 or older and meet platform and local age requirements. If you are under 18 or below the age of majority where you live, get parent or guardian permission before connecting. Review the <Link href="/legal/terms" className="underline">Terms of Service</Link> and <Link href="/legal/privacy" className="underline">Privacy Policy</Link>. Use only your own accounts. Never share passwords or sign-in codes.
-        </p>
-      </div>
+  const steps = [
+    { title: "Discord", detail: status.discordUsername, done: status.signedIn },
+    { title: "Roblox", detail: status.robloxUsername, done: status.verified },
+    { title: "NHBA server role", detail: null, done: status.eligible },
+  ];
+  const next = steps.findIndex(step => !step.done);
 
-      {process.env.NEXT_PUBLIC_DISCORD_INVITE && /^https:\/\/discord\.gg\/[A-Za-z0-9-]+$/.test(process.env.NEXT_PUBLIC_DISCORD_INVITE) && (
-        <a className="mb-5 inline-block font-bold underline" target="_blank" rel="noopener noreferrer" href={process.env.NEXT_PUBLIC_DISCORD_INVITE}>Join the NHBA Discord ↗</a>
-      )}
-      {unavailable ? (
+  return (
+    <section aria-labelledby="accounts-title" className="portal-panel space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="portal-title" id="accounts-title">Account verification</h2>
+        {status.eligible && <span className="status is-positive">Verified</span>}
+      </div>
+      {loading ? (
+        <p role="status">Checking your accounts…</p>
+      ) : unavailable ? (
         <p role="alert">We couldn’t check your linked accounts. <button type="button" className="underline" onClick={() => window.location.reload()}>Try again</button></p>
       ) : (
-      <div className="grid gap-3 wrap-anywhere sm:grid-cols-3">
-        <div className="rounded-xl border border-white/10 bg-[#080d18] p-4">
-          <p className="text-xs uppercase tracking-wide text-gray-500">Discord</p>
-          <p className="mt-2 font-semibold">{loading ? "Checking…" : status.discordUsername ?? "Not connected"}</p>
-        </div>
-        <div className="rounded-xl border border-white/10 bg-[#080d18] p-4">
-          <p className="text-xs uppercase tracking-wide text-gray-500">Roblox</p>
-          <p className="mt-2 font-semibold">{loading ? "Checking…" : status.robloxUsername ?? "Not connected"}</p>
-        </div>
-        <div className="rounded-xl border border-white/10 bg-[#080d18] p-4">
-          <p className="text-xs uppercase tracking-wide text-gray-500">NHBA server</p>
-          <p className="mt-2 font-semibold">{loading ? "Checking…" : status.eligible ? "Verification recorded" : "Verification needed"}</p>
-        </div>
-      </div>
+        <>
+          <ol className="portal-list wrap-anywhere">
+            {steps.map((step, index) => (
+              <li key={step.title} className="portal-row" aria-current={index === next ? "step" : undefined}>
+                <span className="flex items-center gap-3 font-semibold">
+                  <span aria-hidden="true" className="text-sm tabular-nums text-[var(--muted)]">0{index + 1}</span>
+                  {step.title}
+                </span>
+                <span className={step.done ? "text-emerald-300" : index === next ? "status is-warning" : "text-[var(--muted)]"}>
+                  {step.done ? step.detail ?? "Verified" : index === next ? "Next step" : "Pending"}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </>
       )}
-
-      {!loading && !unavailable && !status.signedIn ? (
-        <a href="/api/auth/discord" className="mt-5 inline-flex rounded-lg bg-[#5865F2] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#4752c4]">
-          Connect Discord
-        </a>
-      ) : null}
-
-      {!loading && status.signedIn && !status.robloxUsername ? (
-        <a href="/api/roblox" className="mt-5 inline-flex rounded-lg bg-red-600 px-5 py-3 text-sm font-bold text-white transition hover:bg-red-500">
-          Link Roblox Account
-        </a>
-      ) : null}
-
-      {!loading && status.signedIn && status.verified ? (
-        <button type="button" onClick={retryVerification} disabled={syncing} className="mt-5 rounded-lg border border-white/15 px-5 py-3 text-sm font-bold transition hover:bg-white/10 disabled:opacity-60">
-          {syncing ? "Verifying with Discord…" : status.roleSynced ? "Recheck Discord role" : "Retry Discord Server Verification"}
-        </button>
-      ) : null}
-
-      {message ? <p role="status" className="mt-4 text-sm leading-6 text-gray-300">{message}</p> : null}
-      {status.eligible ? <p className="mt-4 text-sm font-semibold text-green-300">Your accounts are linked. NHBA checks your current Discord role when you apply.</p> : null}
+      {status.eligible ? (
+        <>
+          <p className="text-sm text-[var(--muted)]">NHBA checks your current Discord role when you apply.</p>
+          <details>
+            <summary>Account requirements and policies</summary>
+            <AccountNotice />
+          </details>
+        </>
+      ) : (
+        <>
+          <AccountNotice />
+          <p className="text-sm leading-6 text-[var(--muted)]">
+            Use your own accounts and keep passwords and sign-in codes private.
+            NHBA saves linked IDs and usernames even if you don’t apply. The bot uses your Discord ID to check your server role.
+          </p>
+        </>
+      )}
+      {message && <p role="status" className="text-sm leading-6">{message}</p>}
+      <div className="portal-actions">
+        {!loading && !unavailable && !status.signedIn && (
+          <a href="/api/auth/discord" className="button button-primary">Connect Discord</a>
+        )}
+        {status.signedIn && !status.robloxUsername && (
+          <a href="/api/roblox" className="button button-primary">Link Roblox account</a>
+        )}
+        {status.signedIn && status.verified && (
+          <button type="button" onClick={retryVerification} disabled={syncing}
+            className={status.eligible ? "button button-outline" : "button button-primary"}>
+            {syncing ? "Verifying with Discord…" : status.roleSynced ? "Recheck Discord role" : "Retry server verification"}
+          </button>
+        )}
+        {discordInvite && (
+          <a className="button button-quiet" target="_blank" rel="noopener noreferrer" href={discordInvite}>
+            Join the NHBA Discord <span aria-hidden="true">↗</span><span className="sr-only"> (opens in a new tab)</span>
+          </a>
+        )}
+      </div>
     </section>
   );
 }

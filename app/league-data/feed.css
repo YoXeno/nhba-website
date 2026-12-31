@@ -17,9 +17,8 @@
 
 .feed-notice {
   justify-items: start;
-  padding: 18px;
-  border: 1px dashed #ffffff30;
-  border-radius: 8px;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
   color: #c5cfdd;
   font-size: 14px;
 }
@@ -51,9 +50,8 @@
 }
 
 .feed-game, .feed-player, .feed-table {
-  background: linear-gradient(130deg, var(--navy-800), var(--navy-900));
-  border: 1px solid #ffffff1f;
-  border-radius: 9px;
+  background: var(--surface);
+  border-radius: 8px;
   font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
@@ -99,7 +97,8 @@
   gap: 16px;
 }
 
-.feed-player h2 { font-size: 20px; font-weight: 800; letter-spacing: -.03em; }
+.feed-player h2 { font-size: 18px; font-weight: 700; letter-spacing: -.025em; }
+.feed-player h2 a:hover { text-decoration: underline; }
 .feed-player .feed-school { margin-top: 10px; color: #ff8996; }
 .feed-number { color: #ff8996; font-weight: 850; font-variant-numeric: tabular-nums; }
 .feed-player .feed-number { font-size: 24px; }
@@ -120,3 +119,14 @@
 .feed-table tr > :nth-child(n+3) { text-align: right; }
 .feed-table tbody tr > :first-child { color: #ff8996; font-weight: 800; }
 .feed-table tbody tr:hover { background: #ffffff06; }
+.league-block .feed-table { background: var(--navy-900); }
+.feed-table thead th { font-weight: 650; overflow-wrap: normal; }
+.feed-table tbody td { white-space: nowrap; }
+.league-heading .feed-school { font-weight: 400; }
+.feed-table tbody th { font-weight: 650; }
+.feed-table :is(td, th) { line-height: 1.45; }
+.feed-game .text-link { min-height: 28px; }
+@media (max-width: 540px) {
+  .feed-table { font-size: 13px; }
+  .feed-table thead { font-size: 10px; letter-spacing: .015em; }
+}
