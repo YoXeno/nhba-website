@@ -13,7 +13,7 @@ export const commands=[
   command("schedule","Show upcoming NHBA games",[school(false)]),
   command("rankings","Show published weekly Elo rankings",[{type:3,name:"region",description:"Limit to a region",required:false,choices:["South","West","Midwest","Northeast"].map(v=>({name:v,value:v}))}]),
   command("eligibility","Check your own eligibility and suspensions"),
-  command("sign","Issue a 48-hour offer to an applicant at your assigned school",[user()]),
+  command("sign","Issue a 48-hour offer to a verified player at your assigned school",[user()]),
   command("release","Grant an active player release permission at your assigned school",[user()]),
   command("rescind","Withdraw an outstanding offer issued by your school",[user()]),
   command("myteam","Show your assigned school roster and applications"),

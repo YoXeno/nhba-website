@@ -115,14 +115,24 @@ export async function syncSigning(admin: Admin, id: string, school: string) {
   } catch { return false; }
 }
 
-export async function coachAction(access: PortalAccess, action: "offer"|"release"|"revoke"|"retry", id: string) {
+export async function coachAction(access: PortalAccess, action: "offer"|"release"|"revoke"|"revoke_offer"|"retry", id: string) {
   const admin = createAdminClient();
   const { school, discordId: actor } = access;
   if (!access.isHeadCoach || !school || !actor) throw new RosterError("Head coach required.");
   if (action === "retry") return await syncSigning(admin,id,school) ? "Role confirmed." : "Retry pending. Check role settings.";
   const { error } = await admin.rpc("recruit", { p_access: rpcAccess(access), p_actor: actor, p_action: action, p_id: id });
-  if (error) throw new RosterError(rosterMessage(error.message));
-  return { offer: "Offer sent to the player portal for 48 hours.", revoke: "Offer revoked.", release: "Release permission granted." }[action];
+  if (error) throw new RosterError(error.code === "23505" ? "This player already has a pending offer from your school." : rosterMessage(error.message));
+  return { offer: "Offer sent to the player portal for 48 hours.", revoke: "Offer revoked.", revoke_offer: "Offer revoked.", release: "Release permission granted." }[action];
+}
+
+// Returns the actual invitation ID so the Discord DM links to the same offer.
+export async function directCoachOffer(access: PortalAccess, playerId: string): Promise<string> {
+  const {school,discordId:actor}=access;
+  if(!access.isHeadCoach||!school||!actor||!uuid.test(playerId)) throw new RosterError("Verified player and assigned Head Coach required.");
+  const {data,error}=await createAdminClient().rpc("recruit",{p_access:rpcAccess(access),p_actor:actor,p_action:"direct_offer",p_id:playerId});
+  if(error) throw new RosterError(error.code==="23505"?"This player already has a pending offer from your school.":rosterMessage(error.message));
+  if(typeof data!=="string"||!uuid.test(data)) throw new RosterError("Offer not confirmed. Check the portal before retrying.");
+  return data;
 }
 
 export function rosterMessage(reason: string) {
