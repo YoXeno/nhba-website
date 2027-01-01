@@ -46,6 +46,15 @@ export async function POST(request: Request) {
       const [{data,error},deadlineRead] = await Promise.all([staff ? query : query.or(`home.eq.${team!.id},away.eq.${team!.id}`),
         admin.from("competition_deadlines").select("week,deadline,extended_until").eq("season",number)]);
       if (error || deadlineRead.error) return failure(503, "Games unavailable.");
+      if (staff && closed_week===0 && data.length===0 && deadlineRead.data.length===0) {
+        return reply({school:name,season:number,games:[],schedulePaused:true,
+          initialize:leadership ? number : undefined,leadership,
+          readOnly:!hasCapability(access,"routine_results")});
+      }
+      const resetCandidate=leadership && closed_week===0 && data.length>0 &&
+        data.every(g=>g.stage==="regular" && g.state==="assigned" && g.version===0 && !g.tipoff && !g.result);
+      const resetCheck=resetCandidate ? await admin.rpc("can_reset_competition_schedule",{p_season:number}) : null;
+      const resetGame=resetCheck?.data===true && !resetCheck.error ? data[0].id : undefined;
       const deadlines=new Map(deadlineRead.data.map(d=>[d.week,d.extended_until??d.deadline]));
       const school = (id: string) => {
         const row = schools.data.find(s => s.id === id);
@@ -87,7 +96,7 @@ export async function POST(request: Request) {
         ...(nextWeek===20 ? {archiveReadyAt:new Date(Math.max(...data.map(g=>Date.parse(g.completed_at)||0))+86400000).toISOString()} : {}),
       } : undefined;
       return reply({ school: name, season: number, games, progress, nextWeek:leadership ? nextWeek : undefined,
-        leadership,canExtend:staff&&hasCapability(access,"operations"),readOnly:staff&&!hasCapability(access,"routine_results") });
+        leadership,resetGame,canExtend:staff&&hasCapability(access,"operations"),readOnly:staff&&!hasCapability(access,"routine_results") });
     }
     if (typeof game !== "string" || !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(game) ||
         typeof action !== "string" || !actions.has(action) ||
