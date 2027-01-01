@@ -1,3 +1,4 @@
+import { acceptTipoff } from "@/lib/game-notifications";
 import { createPublicKey, verify } from "node:crypto";
 import { SchoolSyncError, syncSchools } from "@/lib/roster/roles";
 import { getDiscordAccess } from "@/lib/portal-access";
@@ -90,7 +91,7 @@ export async function POST(request: Request) {
     const actor=interaction.guild_id?interaction.member?.user?.id:interaction.user?.id;
     if(!actor) return reply("Account required.");
     const customId=interaction.data.custom_id;
-    return deferred(interaction,()=>offerDecision(actor,customId));
+    return deferred(interaction,()=>customId.startsWith("nhba:tipoff:")?acceptTipoff(actor,customId):offerDecision(actor,customId));
   }
   if (!process.env.DISCORD_GUILD_ID || interaction.guild_id !== process.env.DISCORD_GUILD_ID ||
       !process.env.DISCORD_APPLICATION_ID || interaction.application_id !== process.env.DISCORD_APPLICATION_ID) {

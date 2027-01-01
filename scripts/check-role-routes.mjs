@@ -75,6 +75,7 @@ function fixture({ errors = {}, useRealSync = false, saveError = null, readBack 
   };
   const mocks = {
     "server-only": {},
+    "@/lib/game-notifications": {dispatchGameNotifications:async()=>0,acceptTipoff:async()=> "Tipoff confirmation recorded."},
     "node:crypto": crypto,
     "next/server": { NextResponse: Response, after: task => tasks.push(task) },
     "@/lib/portal-access": { getPortalAccess: access, getDiscordAccess: access, rpcAccess: a => a, getCoachDirectory: async () => ({ coaches: [], issues: [] }) },
@@ -602,4 +603,17 @@ test("rescind finds a school-scoped direct invitation without requesting an appl
   const f=fixture({directSigning:true});f.grant(coach);
   await f.discord(2,"rescind",true,"",{data:{name:"rescind",options:[{name:"player",value:"1000000000000099"}]}});
   assert.deepEqual(f.calls,["recruitment_interactions","player_identities","signing_offers","coachAction"]);
+});
+
+test("signed tipoff DM routes to the confirmation handler; foreign app and unsigned requests fail",async()=>{
+  const f=fixture();
+  const body={guild_id:undefined,member:undefined,user:{id:actor},data:{custom_id:"nhba:tipoff:"+id+":3"}};
+  const response=await f.discord(3,"",true,"",body);
+  assert.equal((await response.json()).type,5);
+  assert.match(f.replies.at(-1).content,/Tipoff confirmation recorded/);
+  f.grant({});
+  await f.discord(3,"",true,"",{...body,application_id:"1000000000000088"});
+  assert.deepEqual(f.calls,[]);
+  assert.equal((await f.discord(3,"",false,"",body)).status,401);
+  assert.equal((await f.request("internal/game-notifications")).status,401);
 });
