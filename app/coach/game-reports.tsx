@@ -18,7 +18,7 @@ type Game = {
   deadline:string|null; completedAt:string|null;advanceSchool:string|null;canProtest:boolean;
 };
 type Progress = { closedWeek:number; week:number; assigned:number; official:number; unresolved:number; canClose:boolean; deadline:string|null;bracketHeld:boolean;archiveReadyAt?:string };
-type Schedule = { initialize?:number; nextWeek?:number; progress?:Progress; school: string | null; season: number | null; games: Game[]; leadership?:boolean;canExtend?:boolean;readOnly?:boolean };
+type Schedule = { schedulePaused?:boolean; resetGame?:string; initialize?:number; nextWeek?:number; progress?:Progress; school: string | null; season: number | null; games: Game[]; leadership?:boolean;canExtend?:boolean;readOnly?:boolean };
 type Eligibility = Record<Side,{ signedVerified:number; eligible:number }>;
 type Event = { version: number; action: string; state: string; created_at: string; reason: string | null };
 const labels = {
@@ -352,11 +352,18 @@ function SeasonActions({schedule,refresh}:{schedule:Schedule;refresh:()=>void}) 
   }
   return <div className="mt-4 space-y-4">
     <div className="portal-actions empty:hidden">
-    {schedule.initialize && <button disabled={busy} className={button} onClick={()=>void apply("initialize","Generate 224 regional games and publish opening rankings?")}>Generate season {season}</button>}
+    {schedule.initialize && <button disabled={busy} className={button} onClick={()=>void apply("initialize","Generate 224 regional games and publish opening rankings?")}>{schedule.schedulePaused ? "Generate schedule for season " : "Generate season "}{season}</button>}
     {!schedule.initialize && schedule.nextWeek && schedule.nextWeek<=19 && <button disabled={busy || !schedule.progress?.canClose} className={button} onClick={()=>void apply("close","Close the completed week and publish rankings?")}>Close week {week}</button>}
     {schedule.nextWeek && schedule.nextWeek>=15 && schedule.nextWeek<=19 && !schedule.progress?.assigned && <button className={button} disabled={busy} onClick={()=>void apply("assignPlayoffs","Assign the next fixed playoff round from official results?")}>Assign playoff round {week}</button>}
     {schedule.nextWeek===20 && <button className={button} disabled={busy} onClick={()=>void apply("archive","Archive this season after both championships and all disputes are finalized?")}>Archive season {season}</button>}
     </div>
+    {schedule.leadership && !schedule.initialize && schedule.progress?.closedWeek===0 && <div className="space-y-2 border-t border-white/10 pt-3">
+      <p className="text-sm text-slate-300">Reset an accidentally generated schedule before any tipoff proposals or game activity. Season membership, rankings and transfer records stay intact.</p>
+      <button className={button} disabled={busy || !schedule.resetGame} onClick={()=>void apply("resetSchedule",
+        "Reset scheduling for Season "+season+"? All untouched matchups and deadlines will be removed. This is the same season; registrations, rosters, rankings and transfer history are preserved.",
+        {game:schedule.resetGame,reason:"Premature schedule generation"})}>Reset season {season} scheduling</button>
+      {!schedule.resetGame && <p className="text-sm text-slate-300">Reset unavailable once game activity exists.</p>}
+    </div>}
     {schedule.progress?.bracketHeld && schedule.nextWeek && <>
       <p role="alert">Bracket advancement requires review. Only unstarted assignments can be repaired.</p>
       <details>

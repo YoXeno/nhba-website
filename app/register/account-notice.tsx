@@ -1,9 +1,6 @@
 import Link from "next/link";
 
-const invite = process.env.NEXT_PUBLIC_DISCORD_INVITE;
-export const discordInvite = invite && /^https:\/\/discord\.gg\/[A-Za-z0-9-]+$/.test(invite)
-  ? invite
-  : null;
+export { discordInvite } from "@/lib/discord-invite";
 
 export function AccountNotice() {
   return (

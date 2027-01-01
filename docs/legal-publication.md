@@ -1,6 +1,6 @@
 # NHBA Legal Center publication — December 17, 2026
 
-Owner approved publication and private Discord contact bh_xeno, reachable through https://discord.gg/yvT7GHhnaG (coordination issue #4). The operator is described by the confirmed public league designation and administrator username, not a personal legal name.
+Owner approved publication and private Discord contact bh_xeno, reachable through https://discord.gg/MFCrENJdec (coordination issue #4). The operator is described by the confirmed public league designation and administrator username, not a personal legal name.
 
 Public routes: /legal, /legal/terms, /legal/privacy. Footer, player registration and all three portal sign-in entry points expose the notices. This is a content publication, not an implementation of age verification, guardian-consent logging, account-deletion automation or new anti-alt data collection. Registration/recruitment/release controls must remain independently managed.
 

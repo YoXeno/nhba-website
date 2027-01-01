@@ -14,6 +14,13 @@ export async function POST(request: Request) {
       return error ? databaseError(error) : reply({ok:true});
     }
     if (!access.isLeadership) return failure(403, "Leadership required.");
+    if (action==="resetSchedule") {
+      if (typeof season!=="number" || !Number.isSafeInteger(season) || season<1 ||
+          typeof game!=="string" || !validSlug.test(game) || !validReason) return failure(400,"Invalid schedule reset.");
+      const {data,error}=await admin.rpc("reset_competition_schedule",{...auth,p_season:season,p_expected_game:game,p_reason:reason});
+      if (error?.message==="schedule_reset_conflict") return failure(409,"The schedule changed or has game activity. Refresh; only untouched schedules can be reset.");
+      return error ? databaseError(error) : reply({ok:true,gamesRemoved:data});
+    }
     if (action==="resolveDoubleForfeit") {
       if (typeof game!=="string" || !validSlug.test(game) || typeof winner!=="string" || !validSlug.test(winner) || !validReason) return failure(400,"A school and documented decision are required.");
       const {error}=await admin.rpc("resolve_playoff_double_forfeit",{...auth,p_game:game,p_winner:winner,p_reason:reason});

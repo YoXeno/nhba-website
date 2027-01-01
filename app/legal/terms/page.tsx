@@ -1,3 +1,4 @@
+import { discordInvite } from "@/lib/discord-invite";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -36,7 +37,7 @@ export default function TermsPage() {
     </section>
     <section>
       <h2 className="mb-2 text-xl font-bold text-white">6. Changes and contact</h2>
-      <p>We will update the effective date when these terms change and communicate material changes through the site or official <a className="underline" href="https://discord.gg/yvT7GHhnaG">NHBA Discord</a>. Contact league administration there. For private information or account requests, DM bh_xeno instead of posting publicly. See the <Link className="underline" href="/legal/privacy">Privacy Policy</Link>.</p>
+      <p>We will update the effective date when these terms change and communicate material changes through the site or official <a className="underline" href={discordInvite}>NHBA Discord</a>. Contact league administration there. For private information or account requests, DM bh_xeno instead of posting publicly. See the <Link className="underline" href="/legal/privacy">Privacy Policy</Link>.</p>
     </section>
   </>;
 }

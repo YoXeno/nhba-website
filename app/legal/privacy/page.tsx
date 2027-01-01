@@ -1,3 +1,4 @@
+import { discordInvite } from "@/lib/discord-invite";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -39,7 +40,7 @@ export default function PrivacyPage() {
     </section>
     <section id="requests" className="scroll-mt-24">
       <h2 className="mb-2 text-xl font-bold text-white">5. Your choices and privacy requests</h2>
-      <p>To request access to, correction of, or deletion of your information, contact NHBA’s privacy contact, <strong>bh_xeno</strong>, by private Discord DM through the <a className="underline" href="https://discord.gg/yvT7GHhnaG">official NHBA Discord server</a>. Tell us the type of request and your linked username. We may confirm ownership through the linked account before acting; never send passwords, tokens or sign-in codes.</p>
+      <p>To request access to, correction of, or deletion of your information, contact NHBA’s privacy contact, <strong>bh_xeno</strong>, by private Discord DM through the <a className="underline" href={discordInvite}>official NHBA Discord server</a>. Tell us the type of request and your linked username. We may confirm ownership through the linked account before acting; never send passwords, tokens or sign-in codes.</p>
       <p className="mt-3">We aim to complete verified deletion requests within 30 days, subject to applicable law, necessary security or dispute records and technical limitations. We will explain any delay or information we need to retain. Historical results and statistics may be preserved in anonymized form where possible. Requests are handled manually. Parents or guardians may contact us privately for assistance with their child’s account.</p>
       <p className="mt-3">You can revoke NHBA authorization in Discord or Roblox account settings. Revoking access or leaving the server does not automatically delete existing NHBA records. Depending on applicable law, you may have additional privacy rights. Do not post privacy requests publicly.</p>
     </section>
