@@ -63,6 +63,11 @@ function fixture({ errors = {}, useRealSync = false, saveError = null, readBack 
         return { data: args.p_action === "context" ? competition.context : { state: "pending" } };
       }
       if (name === "game_roster" && competition) return {data:competition.roster,error:competition.rosterError};
+      if (name === "can_reset_competition_schedule" && competition) return {data:competition.canReset===true,error:null};
+      if (name === "reset_competition_schedule" && competition) {
+        competition.resetArgs=args;
+        return competition.resetError ? {error:competition.resetError} : {data:224,error:null};
+      }
       if (name === "current_rankings" && competition) return {data:competition.release,error:null};
       if (name === "save_school_roles") {
         assert.equal(args.p_actor,actor);
@@ -306,6 +311,33 @@ test("staff weekly progress includes unreported games and protects manual closur
   schedule=await review();
   assert.equal(schedule.nextWeek,undefined);
   assert.equal(schedule.progress.assigned,15);
+});
+
+test("season reset is leadership-only, uses current generation token and returns the same paused season",async()=>{
+  const competition={canReset:true,tables:{competition_seasons:{season:2,closed_week:0},
+    competition_games:[{id,week:1,stage:"regular",home:"0",away:"1",state:"assigned",version:0,tipoff:null,result:null}],
+    competition_deadlines:[]}};
+  const f=fixture({competition});
+  const reset={action:"resetSchedule",season:2,game:id,reason:"Premature start"};
+  f.grant({isStaff:true,roleIds:["1581106144179523594"]});
+  assert.equal((await f.request("competition",reset)).status,403);
+  f.grant(leader);
+  const schedule=await (await f.request("results",{action:"review"})).json();
+  assert.equal(schedule.resetGame,id);
+  assert.equal((await f.request("competition",{...reset,game:"bad"})).status,400);
+  const response=await f.request("competition",reset);
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).gamesRemoved,224);
+  assert.equal(competition.resetArgs.p_season,2);
+  assert.equal(competition.resetArgs.p_expected_game,id);
+  competition.resetError={code:"P0001",message:"schedule_reset_conflict"};
+  assert.equal((await f.request("competition",reset)).status,409);
+  competition.tables.competition_games=[];
+  const paused=await (await f.request("results",{action:"review"})).json();
+  assert.equal(paused.schedulePaused,true);
+  assert.equal(paused.initialize,2);
+  assert.equal(paused.season,2);
+  assert.deepEqual(paused.games,[]);
 });
 
 test("unprivileged sessions cannot forge result or season authorization in the body", async () => {
