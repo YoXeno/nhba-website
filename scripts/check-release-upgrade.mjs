@@ -24,6 +24,7 @@ const pending = [
   "20270101170000_protect_no_show_forfeits.sql",
   "20270101173000_multi_sheet_review_alerts.sql",
   "20270102063025_player_support_tickets.sql",
+  "20270102180000_support_and_review_notifications.sql",
 ];
 
 test("upgrade from registration safety preserves existing records and saves all 32 mappings atomically", async t => {

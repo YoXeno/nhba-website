@@ -1,37 +1,15 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCoachDirectory, getDiscordAccess, rpcAccess } from "@/lib/portal-access";
-import { guildId } from "@/lib/discord-policy";
+import { discordRequest, rateLimit, sendNotification, type Outcome } from "@/lib/discord-notification-delivery";
 import { readChannelSettings, listDeliveryChannels } from "@/lib/discord-channels";
 import { digest } from "@/lib/results/box-score";
 
 type Admin=ReturnType<typeof createAdminClient>;
 type Job={id:string;game:string;version:number;kind:string;recipient:string;attempts:number};
-type Outcome={state:"sent"|"skipped"|"failed"|"uncertain"|"queued";delay?:number};
 const safe=(value:unknown)=>String(value??"").replace(/[@`*_~|<>\\]/g,"").replace(/[\r\n]/g," ").slice(0,120);
 const snowflake=/^\d{15,22}$/;
 const coachUrl=()=>new URL("/coach",process.env.NEXT_PUBLIC_SITE_URL??"https://nhba-website-nhba.vercel.app").toString();
-function headers() {
-  if(process.env.DISCORD_GUILD_ID!==guildId||!process.env.DISCORD_BOT_TOKEN) throw new Error("Discord unavailable.");
-  return {Authorization:"Bot "+process.env.DISCORD_BOT_TOKEN,"Content-Type":"application/json"};
-}
-async function discordRequest(path:string,body:unknown) {
-  return fetch("https://discord.com/api/v10"+path,{method:"POST",headers:headers(),body:JSON.stringify(body),redirect:"error",signal:AbortSignal.timeout(6000)});
-}
-async function rateLimit(response:Response,job:Job):Promise<Outcome> {
-  const body=await response.json().catch(()=>({}));
-  const values=[body.retry_after,response.headers.get("retry-after")].filter(v=>v!==null&&v!==undefined&&v!=="").map(Number).filter(n=>Number.isFinite(n)&&n>=0);
-  if(job.attempts>=5||!values.length)return {state:"failed"};
-  return {state:"queued",delay:Math.max(1,Math.max(...values)+1)};
-}
-async function send(job:Job,channel:string,content:string,components:unknown[]=[]) :Promise<Outcome> {
-  try {
-    const res=await discordRequest("/channels/"+channel+"/messages",{content,components,allowed_mentions:{parse:[]},nonce:job.id.replace(/-/g,"").slice(0,24),enforce_nonce:true});
-    if(res.status===429)return rateLimit(res,job);
-    if(res.ok)return {state:"sent"};
-    return {state:res.status>=500?"uncertain":"failed"};
-  }catch{return {state:"uncertain"};}
-}
 async function deliver(admin:Admin,job:Job):Promise<Outcome> {
   const {data:game,error}=await admin.from("competition_games").select("id,season,week,version,state,home,away,tipoff,proposed_by,result").eq("id",job.game).maybeSingle();
   if(error)throw new Error("Game unavailable.");
@@ -73,6 +51,12 @@ async function deliver(admin:Admin,job:Job):Promise<Outcome> {
   } else if(job.kind==="multiReport"&&job.recipient==="staffAlerts"&&["pending","disputed"].includes(game.state)){
     content="**Multi-sheet game report · "+matchup+"**\nCompare the individual stat sheets and restart clocks in the staff review queue before approving. No official results or Elo have changed.";
     buttons=[{type:1,components:[{type:2,style:5,label:"Open staff review",url:new URL("/staff",coachUrl()).toString()}]}];
+  } else if(job.kind==="reportReview"&&job.recipient==="staffAlerts"&&["pending","disputed"].includes(game.state)){
+    content="**Game review required · "+matchup+"**\n"+(game.state==="disputed"?"A disputed or flagged result requires review.":"A game report is awaiting staff approval.")+" Review the staff queue; no candidate score is published.";
+    buttons=[{type:1,components:[{type:2,style:5,label:"Open staff review",url:new URL("/staff",coachUrl()).toString()}]}];
+  } else if(job.kind==="reportRejected"&&game.state==="rejected"&&["home","away"].includes(job.recipient)){
+    content="**Game report returned · "+matchup+"**\nReview the staff decision in the coach portal and submit the corrected report.";
+    buttons=[{type:1,components:[link]}];
   } else if(job.kind==="result"&&game.result){
     const result=game.result as {home?:number;away?:number;kind?:string;mercy?:boolean};
     const score=Number.isFinite(result.home)&&Number.isFinite(result.away)?safe(home.name)+" "+result.home+" – "+result.away+" "+safe(away.name):matchup;
@@ -87,7 +71,7 @@ async function deliver(admin:Admin,job:Job):Promise<Outcome> {
     const fresh=await admin.from("competition_games").select("version").eq("id",job.game).single();
     if(fresh.error)throw new Error("Game unavailable.");
     if(fresh.data.version!==job.version)return {state:"skipped"};
-    return send(job,channel,content,buttons);
+    return sendNotification(job,channel,content,buttons);
   }
   const target=job.recipient==="home"?home:job.recipient==="away"?away:null;
   if(!target?.is_active)return {state:"skipped"};
@@ -107,7 +91,7 @@ async function deliver(admin:Admin,job:Job):Promise<Outcome> {
   const fresh=await admin.from("competition_games").select("version").eq("id",job.game).single();
   if(fresh.error)throw new Error("Game unavailable.");
   if(fresh.data.version!==job.version)return {state:"skipped"};
-  return send(job,channel.id,content,buttons);
+  return sendNotification(job,channel.id,content,buttons);
 }
 
 export async function dispatchGameNotifications(gameId?:string) {

@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { dispatchSupportNotifications } from "@/lib/support-notifications";
 import { rpcAccess } from "@/lib/portal-access";
 import { hasCapability } from "@/lib/discord-policy";
 import { authorizedPost, failure, reply } from "@/lib/results/http";
@@ -34,6 +36,9 @@ export async function POST(request: Request) {
       if (error.code === "22023") return failure(400, "Check the ticket details.");
       if (error.code === "23505" || error.code === "P0001") return failure(409, "Ticket closed or changed. Refresh and try again.");
       return failure(503, "Support is temporarily unavailable.");
+    }
+    if (["create", "reply", "staffReply"].includes(action) && uuid(id)) {
+      after(async () => { await dispatchSupportNotifications(id).catch(() => undefined); });
     }
     return reply(action === "list" ? { items: data } : data);
   }, "linkedAccount");

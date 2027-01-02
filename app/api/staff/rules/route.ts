@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { dispatchSupportNotifications } from "@/lib/support-notifications";
 import { rpcAccess } from "@/lib/portal-access";
 import { hasCapability, type Capability } from "@/lib/discord-policy";
 import { authorizedPost, databaseError, failure, reply } from "@/lib/results/http";
@@ -27,6 +29,9 @@ export async function POST(request:Request) {
       if (!optionalId(game) || !optionalId(player) || (action==="restrict" && (typeof until!=="string" || !Number.isFinite(Date.parse(until))))) return failure(400,"Invalid case details.");
       const result=action==="suspend" ? (positive(games) ? await admin.rpc("issue_case_suspension",{...args,p_case:id,p_games:games,p_reason:reason}) : null) :
         await admin.rpc("staff_case_command",{...args,p_action:action,p_kind:kind??null,p_id:id||null,p_game:game||null,p_player:player||null,p_evidence:reason,p_until:until??null});
+      if (result && !result.error && action==="resolve" && typeof id==="string") {
+        after(async () => { await dispatchSupportNotifications(id).catch(() => undefined); });
+      }
       return !result ? failure(400,"Enter a positive suspension length.") : result.error ? databaseError(result.error) : reply({ok:true});
     }
     if (action==="award") {

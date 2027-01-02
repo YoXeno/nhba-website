@@ -84,6 +84,7 @@ function fixture({ errors = {}, useRealSync = false, saveError = null, readBack 
   };
   const mocks = {
     "server-only": {},
+    "@/lib/support-notifications": {dispatchSupportNotifications:async()=>0},
     "@/lib/game-notifications": {dispatchGameNotifications:async()=>0,acceptTipoff:async()=> "Tipoff confirmation recorded."},
     "node:crypto": crypto,
     "next/server": { NextResponse: Response, after: task => tasks.push(task) },

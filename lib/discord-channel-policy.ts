@@ -1,3 +1,5 @@
+import { roles as nhbaRoles } from "@/lib/discord-policy";
+
 export const channelPurposes = {
   announcements: "Official announcements",
   tryouts: "Tryouts and recruitment",
@@ -8,15 +10,17 @@ export const channelPurposes = {
   transfers: "Transfers and signings",
   playoffs: "Playoff qualification",
   staffAlerts: "Private staff alerts",
+  supportAlerts: "Private support alerts",
 } as const;
 
 export type Purpose = keyof typeof channelPurposes;
 export type Destinations = Partial<Record<Purpose, string>>;
-export type Channel = { id: string; name: string; category: string | null; private: boolean };
+export type Channel = { id: string; name: string; category: string | null; private: boolean; supportPrivate: boolean };
 const snowflake = /^\d{15,22}$/;
 export function isSnowflake(value: unknown): value is string {
   return typeof value === "string" && snowflake.test(value);
 }
+export function isPrivatePurpose(key:string) { return key==="staffAlerts"||key==="supportAlerts"; }
 export function destinations(value: unknown): Destinations | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const result: Destinations = {};
@@ -24,15 +28,18 @@ export function destinations(value: unknown): Destinations | null {
     if (!Object.hasOwn(channelPurposes, key) || !isSnowflake(id)) return null;
     result[key as Purpose] = id;
   }
-  if (result.staffAlerts && Object.entries(result).some(([key,id])=>key!=="staffAlerts" && id===result.staffAlerts)) return null;
+  if (Object.entries(result).some(([key,id])=>isPrivatePurpose(key)&&Object.entries(result).some(([other,value])=>other!==key&&value===id))) return null;
   return result;
 }
+export function matchesPurpose(key:string,channel:Channel) {
+  return key==="supportAlerts"?channel.supportPrivate:key==="staffAlerts"?channel.private:true;
+}
 export function validateChannels(settings: Destinations, channels: Channel[]) {
-  return Object.entries(settings).every(([key,id])=>channels.some(c=>c.id===id && (key!=="staffAlerts"||c.private)));
+  return Object.entries(settings).every(([key,id])=>channels.some(c=>c.id===id && matchesPurpose(key,c)));
 }
 
 type Overwrite = {id:string;type:number;allow:string;deny:string};
-export type GuildRole={id:string;permissions:string};
+export type GuildRole={id:string;permissions:string;tags?:{bot_id?:string}};
 export type GuildChannel={id:string;type:number;name:string;parent_id?:string|null;guild_id?:string;permission_overwrites?:Overwrite[]};
 
 const view = BigInt(1) << BigInt(10);
@@ -67,7 +74,14 @@ export function selectableChannels(guild:string,bot:string,roleIds:string[],role
     const member=overrides.find(o=>o.type===1&&o.id===bot);
     if(member) botPerm=apply(botPerm,member);
     if(!(permissions&admin)&&((botPerm&view)===BigInt(0)||(botPerm&send)===BigInt(0))) continue;
-    result.push({id:channel.id,name:channel.name,category:categories.get(channel.parent_id??"")??null,private:(everyonePerm&view)===BigInt(0)});
+    // Require an explicit everyone deny and no VIEW_CHANNEL grant for other
+    // roles or members. Discord administrators/server owner inherently bypass
+    // channel overwrites; even they receive only a generic queue notice.
+    const supportRoleIds=new Set<string>([...Object.values(nhbaRoles.leadership),nhbaRoles.staff.support,
+      ...roles.filter(r=>r.tags?.bot_id===bot&&roleIds.includes(r.id)).map(r=>r.id)]);
+    const supportPrivate=channel.type===0&&!!all&&(bits(all.deny)&view)!==BigInt(0)&&(everyonePerm&view)===BigInt(0)&&
+      overrides.every(o=>(bits(o.allow)&view)===BigInt(0)||(o.type===0?supportRoleIds.has(o.id):o.id===bot));
+    result.push({id:channel.id,name:channel.name,category:categories.get(channel.parent_id??"")??null,private:(everyonePerm&view)===BigInt(0),supportPrivate});
   }
   return result.sort((a,b)=>(a.category??"").localeCompare(b.category??"")||a.name.localeCompare(b.name));
 }

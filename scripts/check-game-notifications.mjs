@@ -43,3 +43,87 @@ test("tipoff notification queue is versioned, private, and idempotent",async t=>
   await assert.rejects(rows("select * from game_notifications"),{code:"42501"});
   await assert.rejects(rows("select * from claim_game_notification(null)"),{code:"42501"});
 });
+
+// Exercise the real delivery code with fake Discord and database transports.
+// No bot credential, network access, production writes or real identities.
+import { readFileSync } from "node:fs";
+import { compileFunction } from "node:vm";
+import ts from "typescript";
+function supportWorker({kind="created",privateChannel=true,preview=false,configured=true,sendStatus=200,throws=false,closed=false,expired=false,attempts=1,changedLink=false}={}) {
+  const env={VERCEL_ENV:preview?"preview":"production",NHBA_ENABLE_GAME_NOTIFICATIONS:"true",
+    DISCORD_GUILD_ID:"1565815822738526390",DISCORD_BOT_TOKEN:"fixture"};
+  const ticket="11111111-1111-4111-8111-111111111111",owner="22222222-2222-4222-8222-222222222222";
+  const job={id:"33333333-3333-4333-8333-333333333333",ticket,kind,attempts,created_at:new Date(Date.now()-(expired?49*3600000:0)).toISOString()};
+  const calls=[],updates=[];
+  let claimed=false,identityReads=0;
+  const admin={
+    from(table){
+      const query={
+        select(){return query;},eq(){return query;},lt(){return Promise.resolve({error:null});},
+        update(value){updates.push(value);return query;},
+        maybeSingle(){
+          if(table==="league_cases")return {data:{status:closed?"closed":"open",reporter:owner},error:null};
+          if(table==="support_tickets")return {data:{case_id:ticket},error:null};
+          if(table==="player_identities")return {data:{discord_user_id:changedLink&&identityReads++?"1000000000000099":"1000000000000001"},error:null};
+          throw Error("Unexpected table");
+        },
+      };return query;
+    },
+    async rpc(name,args){
+      assert.equal(name,"claim_support_notification");assert.equal(args.p_ticket,null);
+      if(claimed)return {data:[],error:null};claimed=true;return {data:[job],error:null};
+    },
+  };
+  const mocks={
+    "server-only":{},
+    "@/lib/supabase/admin":{createAdminClient:()=>admin},
+    "@/lib/discord-policy":{guildId:env.DISCORD_GUILD_ID},
+    "@/lib/discord-channels":{
+      readChannelSettings:async()=>({settings:configured?{supportAlerts:"1000000000000002"}:{}}),
+      listDeliveryChannels:async()=>[{id:"1000000000000002",private:privateChannel,supportPrivate:privateChannel}],
+    },
+  };
+  async function fetch(url,options){
+    const body=JSON.parse(options.body);calls.push({url,body});
+    if(url.endsWith("/users/@me/channels"))return Response.json({id:"1000000000000003"});
+    if(throws)throw Error("Ambiguous send");
+    return new Response(sendStatus===429?JSON.stringify({retry_after:10}):null,{status:sendStatus});
+  }
+  const cache=new Map();
+  function load(path){
+    if(Object.hasOwn(mocks,path))return mocks[path];
+    if(!cache.has(path)){
+      const exports={};cache.set(path,exports);
+      const source=readFileSync(path.slice(2)+".ts","utf8");
+      const code=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+      compileFunction(code,["require","exports","process","fetch"])(load,exports,{env},fetch);
+    }
+    return cache.get(path);
+  }
+  return {run:()=>load("@/lib/support-notifications").dispatchSupportNotifications(),calls,updates,ticket,owner};
+}
+test("support worker sends only generic notices, suppresses unsafe destinations and avoids ambiguous retries",async()=>{
+  for(const kind of ["created","requesterReply","staffReply","resolved"]){
+    const f=supportWorker({kind,closed:kind==="resolved"});
+    assert.equal(await f.run(),1);
+    const sent=f.calls.at(-1);
+    assert.match(sent.url,/\/channels\/100000000000000[23]\/messages$/);
+    assert.deepEqual(sent.body.allowed_mentions,{parse:[]});
+    assert.equal(sent.body.enforce_nonce,true);
+    assert.ok(!JSON.stringify(sent.body).includes(f.ticket));
+    assert.ok(!JSON.stringify(sent.body).includes(f.owner));
+    assert.ok(sent.body.components[0].components[0].url.endsWith(["created","requesterReply"].includes(kind)?"/staff":"/support"));
+    if(["staffReply","resolved"].includes(kind))assert.equal(f.calls[0].body.recipient_id,"1000000000000001");
+    assert.equal(f.updates.at(-1).state,"sent");
+  }
+  for(const options of [{privateChannel:false},{configured:false},{expired:true},{closed:true},{preview:true},{kind:"staffReply",changedLink:true}]){
+    const f=supportWorker(options);await f.run();
+    assert.ok(!f.calls.some(c=>c.url.endsWith("/messages")));
+    if(!options.preview)assert.equal(f.updates.at(-1).state,"skipped");
+  }
+  for(const [options,state] of [[{sendStatus:429},"queued"],[{sendStatus:429,attempts:5},"failed"],[{sendStatus:403},"failed"],[{sendStatus:503},"uncertain"],[{throws:true},"uncertain"]]){
+    const f=supportWorker(options);await f.run();
+    assert.equal(f.updates.at(-1).state,state);
+    assert.equal(f.calls.length,1);
+  }
+});

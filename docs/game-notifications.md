@@ -48,3 +48,45 @@ Rollback: disable NHBA_ENABLE_GAME_NOTIFICATIONS and stop the scheduler.
 The portal remains functional; queues stay in the database. Do not blindly
 reenable an old backlog: review queued jobs first. Review and clean up the
 notification retention policy before accumulating multiple seasons.
+
+## Support and additional review alerts (2027-01-02)
+
+Apply `20270102180000_support_and_review_notifications.sql` before deploying
+the matching app. This is additive except for widening the existing game
+notification kind constraint and replacing two functions without changing
+their permissions. It does not backfill existing tickets or games. Preserve
+the already configured production worker and its secret.
+
+- Ordinary submissions/corrections and new disputes or eligibility flags
+  queue one private staff review notice per game version. Multi-sheet
+  submissions keep the more specific review notice instead of sending both.
+  A returned report queues a DM to each school's current linked Head Coach;
+  neither the candidate score nor the rejection evidence is posted.
+- New tickets and requester replies generate generic notices in a separate
+  **Private support alerts** destination. In Discord, configure an ordinary
+  text channel with explicit View Channel denial for @everyone, and explicit
+  access only for the Founder, Overseer, Tickets Support and the NHBA bot
+  (its managed role or member overwrite). Discord server owners and users
+  with Administrator permission inherently bypass channel overrides. In
+  Staff > Discord message channels, save that channel as Private support
+  alerts; it cannot be shared with another purpose. Eligibility is checked
+  again at delivery. No automatic changes to Discord roles/channels.
+- Staff replies and resolutions DM only the current linked Discord
+  requester. All support notices are generic: no ticket IDs, usernames,
+  subjects, descriptions, reply text or internal decision notes go to
+  Discord. A closed ticket suppresses undelivered open-ticket notices.
+- The existing authenticated scheduled worker drains both queues; immediate
+  attempts after a successful portal mutation remain best-effort. No
+  new environment variable or scheduler is needed. Delivery is disabled in
+  preview and local. Jobs are individually claimed, retries are limited to
+  five known safe attempts, and ambiguous delivery is marked uncertain.
+  Unconfigured or unsafe destinations, closed tickets and support events
+  over 48 hours old are skipped, not replayed as a backlog. Discord DM
+  settings may prevent delivery. The website remains authoritative.
+- Roll back delivery using the existing production-only
+  NHBA_ENABLE_GAME_NOTIFICATIONS switch if necessary; this pauses both
+  queues. No automatic live messages are sent during migration or tests.
+- In isolated tests use fake Discord transport; verify generic message
+  payloads, unauthorized channels, stale events, current requester links,
+  rate-limit retries, and ambiguous responses. For production, first verify
+  saved settings and worker health without creating real cases/games.
