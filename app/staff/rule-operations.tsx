@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { SupportThread } from "@/app/support/support-center";
 import { PortalSection, useConfirmation, usePortal } from "@/app/portal-shell";
 
 type Case = {
@@ -78,7 +79,7 @@ function DecisionForm({ item, leadership, busy, send }: Actions & { item: Case; 
       {action === "suspend" && (
         <label className="portal-field">Suspension length in games<input name="games" type="number" min={1} required /></label>
       )}
-      <label className="portal-field">Decision evidence<textarea name="evidence" rows={4} required maxLength={1500} /></label>
+      <label className="portal-field">{item.kind === "support" ? "Internal resolution note (not shared with requester)" : "Decision evidence"}<textarea name="evidence" rows={4} required maxLength={1500} /></label>
       <button className="button button-primary" disabled={busy}>Record decision</button>
     </form>
   );
@@ -122,6 +123,7 @@ function CaseQueue({ title, cases, error, refresh, leadership, support, busy, se
             {item.player && <Link className="underline" href={"/players/" + item.player}>Player profile</Link>}
           </div>
           <p className="whitespace-pre-wrap wrap-anywhere">{item.evidence}</p>
+          {item.kind === "support" && support && <SupportThread key={item.id + item.status} id={item.id} staff />}
           <p className="text-sm text-slate-300">Case ID · <span className="select-all">{item.id}</span></p>
           {item.decision && <p className="whitespace-pre-wrap wrap-anywhere">Decision · {item.decision}</p>}
           {((item.status === "open" && (leadership || (support && item.kind === "support"))) ||

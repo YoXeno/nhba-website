@@ -45,6 +45,7 @@ function OtherPortals({ account }: { account?: Account }) {
     <nav className="portal-actions text-sm" aria-label="Other portals">
       <Link className="text-link" href={account?.isCoach ? "/coach" : "/coach/login"}>Coach portal</Link>
       <Link className="text-link" href={account?.isStaff ? "/staff" : "/staff/login"}>Staff portal</Link>
+      <Link className="text-link" href="/support">Support tickets</Link>
     </nav>
   );
 }

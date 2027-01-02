@@ -58,6 +58,10 @@ function fixture({ errors = {}, useRealSync = false, saveError = null, readBack 
     },
     async rpc(name,args) {
       calls.push(name);
+      if (name === "support_ticket_command") {
+        assert.equal(args.p_actor,id); assert.equal(args.p_access.discordId,actor);
+        return {data:args.p_action==="list"?[]:{id},error:null};
+      }
       if (name === "result_command" && competition) {
         competition.actions.push(args);
         return { data: args.p_action === "context" ? competition.context : { state: "pending" } };
@@ -676,4 +680,29 @@ test("signed tipoff DM routes to the confirmation handler; foreign app and unsig
   assert.deepEqual(f.calls,[]);
   assert.equal((await f.discord(3,"",false,"",body)).status,401);
   assert.equal((await f.request("internal/game-notifications")).status,401);
+});
+
+
+test("support intake admits linked players, scopes staff actions, rejects spoofed roles and cross-origin requests",async()=>{
+  const f=fixture();
+  const create={action:"create",id,subject:"Help",category:"account",message:"Cannot verify"};
+  f.grant({signedIn:false,authId:null,discordId:null});
+  assert.equal((await f.request("support",{action:"list"})).status,401);
+  f.grant({authId:null,discordId:null});
+  assert.equal((await f.request("support",create)).status,403);
+  f.grant({});
+  const list=await f.request("support",{action:"list"});
+  assert.equal(list.status,200);assert.match(list.headers.get("cache-control"),/no-store/);
+  assert.deepEqual(await list.json(),{items:[]});
+  assert.equal((await f.request("support",create)).status,200);
+  assert.equal((await f.request("support",{action:"staffThread",id,isLeadership:true,roleIds:["1581106151674744854"]})).status,403);
+  assert.equal((await f.request("support",{...create,subject:""})).status,400);
+  assert.equal((await f.request("support",{...create,category:"unknown"})).status,400);
+  assert.equal((await f.request("support",{...create,message:"x".repeat(1600)})).status,400);
+  assert.equal((await f.request("support",create,{origin:"https://other.invalid"})).status,403);
+  assert.equal((await f.request("support",create,{"sec-fetch-site":"cross-site"})).status,403);
+  f.grant({isStaff:true,roleIds:["1581106151674744854"]});
+  assert.equal((await f.request("support",{action:"staffReply",id,message:"Try again",requestId:id})).status,200);
+  f.grant({isStaff:true,roleIds:["1581106149711941782"]});
+  assert.equal((await f.request("support",{action:"staffThread",id})).status,403);
 });
