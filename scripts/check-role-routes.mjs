@@ -72,6 +72,7 @@ function fixture({ errors = {}, useRealSync = false, saveError = null, readBack 
         competition.resetArgs=args;
         return competition.resetError ? {error:competition.resetError} : {data:224,error:null};
       }
+      if (name === "week_time_actionable" && competition) return {data:competition.actionable!==false,error:null};
       if (name === "current_rankings" && competition) return {data:competition.release,error:null};
       if (name === "save_school_roles") {
         assert.equal(args.p_actor,actor);
@@ -346,6 +347,24 @@ test("staff weekly progress includes unreported games and protects manual closur
   assert.equal(schedule.progress.assigned,15);
 });
 
+test("late week deadline is surfaced as stale and independent leadership alone may reschedule",async()=>{
+  const competition={actionable:false,actions:[],context:{state:"scheduled",version:2,canResolve:true},tables:{competition_seasons:{season:1,closed_week:1},
+    competition_games:[{id,week:2,stage:"regular",home:"0",away:"1",state:"scheduled",version:2,tipoff:"2026-12-20T00:00:00Z",result:null}],
+    competition_deadlines:[{week:2,deadline:"2026-12-21T05:00:00Z"}]}};
+  const f=fixture({competition});
+  f.grant(leader);
+  const schedule=await (await f.request("results",{action:"review"})).json();
+  assert.equal(schedule.progress.deadlineStale,true);
+  assert.equal(schedule.games[0].canReschedule,true);
+  assert.equal(schedule.games[0].canStart,false);
+  const body={action:"reschedule",game:id,version:2,reason:"Documented delay"};
+  assert.equal((await f.request("results",body)).status,200);
+  f.grant({isStaff:true,roleIds:["1581106144179523594"]});
+  assert.equal((await f.request("results",body)).status,403);
+  f.grant(leader);competition.context.canResolve=false;
+  assert.equal((await f.request("results",body)).status,403);
+});
+
 test("season reset is leadership-only, uses current generation token and returns the same paused season",async()=>{
   const competition={canReset:true,tables:{competition_seasons:{season:2,closed_week:0},
     competition_games:[{id,week:1,stage:"regular",home:"0",away:"1",state:"assigned",version:0,tipoff:null,result:null}],
@@ -375,10 +394,10 @@ test("season reset is leadership-only, uses current generation token and returns
 
 test("unprivileged sessions cannot forge result or season authorization in the body", async () => {
   const { request, grant, calls } = fixture();
-  const season = { action: "initialize", season: 1, ...leader };
+  const season = { action: "initialize", season: 1, firstSunday:"2027-01-10", ...leader };
   grant(leader);
   assert.equal((await request("competition", season)).status, 200);
-  assert.ok(calls.includes("start_competition"));
+  assert.ok(calls.includes("start_competition_on"));
   grant({});
   assert.equal((await request("competition", season)).status, 403);
   assert.equal((await request("results", { action: "context", game: id, ...coach })).status, 403);
@@ -583,14 +602,16 @@ test("published ranking filters use season membership even after a school change
 
 test("season generation and manual closure are restricted to leadership",async()=>{
   const f=fixture({competition:{tables:{competition_seasons:null,competition_games:[]}}});
-  const body={action:"initialize",season:1};
+  const body={action:"initialize",season:1,firstSunday:"2027-01-10"};
   f.grant({isStaff:true});
   assert.equal((await f.request("competition",body)).status,403);
   assert.equal((await f.request("competition",{...body,action:"close",week:1})).status,403);
-  assert.ok(!f.calls.includes("start_competition"));
+  assert.ok(!f.calls.includes("start_competition_on"));
   f.grant(leader);
+  assert.equal((await f.request("competition",{...body,firstSunday:undefined})).status,400);
+  assert.equal((await f.request("competition",{...body,firstSunday:"2027-01-11"})).status,400);
   assert.equal((await f.request("competition",body)).status,200);
-  assert.ok(f.calls.includes("start_competition"));
+  assert.ok(f.calls.includes("start_competition_on"));
   assert.equal((await f.request("competition",{...body,action:"close",week:0})).status,400);
   assert.equal((await f.request("competition",{...body,action:"close",week:1})).status,200);
   assert.ok(f.calls.includes("close_competition_week"));

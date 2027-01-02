@@ -4,6 +4,7 @@ import Link from "next/link";
 import { PortalSection, useConfirmation, usePortal } from "@/app/portal-shell";
 import { useCallback, useEffect, useState } from "react";
 import { BoxScore, type Report } from "../league-data/box-score";
+import { sundayDate, roundDate, chicagoToday } from "@/lib/results/calendar";
 
 type Side = "home" | "away";
 type ClockEnding = { quarter:number; remainingSeconds:number };
@@ -13,12 +14,12 @@ type Team = { id:string; name: string; slug: string };
 type Game = {
   id: string; week: number; stage: string; state: keyof typeof labels; version: number;
   home: Team; away: Team; side: Side | null; proposedBy: Side | null; tipoff: string | null;
-  canStart: boolean; canForfeit: boolean; report: Report | null;
+  canStart: boolean; canForfeit: boolean; canReschedule?:boolean; report: Report | null;
   rejection: string | null; duration?:number; segmentQuarters?:number[]; segmentEndings?:ClockEnding[]; elapsedSeconds?:number; segmentCount?:number; complete: boolean; review: boolean; quarters: number;
   violations: Side[]; choice: "ffl" | "replay" | null;
   deadline:string|null; completedAt:string|null;advanceSchool:string|null;canProtest:boolean;
 };
-type Progress = { closedWeek:number; week:number; assigned:number; official:number; unresolved:number; canClose:boolean; deadline:string|null;bracketHeld:boolean;archiveReadyAt?:string };
+type Progress = { closedWeek:number; week:number; assigned:number; official:number; unresolved:number; canClose:boolean; deadline:string|null;bracketHeld:boolean;deadlineStale?:boolean;archiveReadyAt?:string };
 type Schedule = { schedulePaused?:boolean; resetGame?:string; initialize?:number; nextWeek?:number; progress?:Progress; school: string | null; season: number | null; games: Game[]; leadership?:boolean;canExtend?:boolean;readOnly?:boolean };
 type Eligibility = Record<Side,{ signedVerified:number; eligible:number }>;
 type Event = { version: number; action: string; state: string; created_at: string; reason: string | null };
@@ -142,7 +143,7 @@ function GameDetail({ game, refresh, staff, leadership, readOnly, checkEligibili
   const [impact,setImpact] = useState(false);
   const [statisticsEvidence,setStatisticsEvidence]=useState("");
   const [footageEvidence,setFootageEvidence]=useState("");
-  const [noShow,setNoShow]=useState(false);
+  const [forfeitType,setForfeitType]=useState<""|"noShow"|"other">("");
   const [participants,setParticipants]=useState<string[]>([]);
   const pending = game.state === "pending" || game.state === "disputed";
   const official = game.state === "verified" || game.state === "corrected";
@@ -276,7 +277,7 @@ function GameDetail({ game, refresh, staff, leadership, readOnly, checkEligibili
       <details><summary className="cursor-pointer font-bold">Decision history</summary>
         {events.map(e => <p key={e.version} className="mt-2 text-sm">v{e.version} · {new Date(e.created_at).toLocaleString()} · {e.action} → {e.state} {e.reason}</p>)}
       </details>
-      {(pending || official || forfeited || game.canForfeit) && <fieldset className="space-y-3" disabled={busy}>
+      {(pending || official || forfeited || game.canForfeit || game.canReschedule) && <fieldset className="space-y-3" disabled={busy}>
         <label className="block">Decision reason or evidence
           <textarea className={input} value={reason} maxLength={1500} onChange={e => setReason(e.target.value)} />
         </label>
@@ -292,16 +293,24 @@ function GameDetail({ game, refresh, staff, leadership, readOnly, checkEligibili
             <button className={button} onClick={()=>rule("reject")}>Reject and request resubmission</button>
           </>}
           {leadership && (official || forfeited) && <button className={button} onClick={()=>rule("dispute")}>Dispute and withhold result</button>}
+          {game.canReschedule && <div className="space-y-2">
+            <p className="text-sm text-slate-300">Return an unstarted game to scheduling if its proposed or agreed tipoff is no longer usable. Both coaches must agree on a new time.</p>
+            <button className={button} disabled={!reason.trim()} onClick={()=>rule("reschedule")}>Return to scheduling</button>
+          </div>}
           {game.canForfeit && <details className="w-full">
             <summary>Forfeits and no-shows</summary>
-            <label className="mt-2 mb-4 block">
-              <input type="checkbox" checked={noShow} onChange={e => setNoShow(e.target.checked)} /> No-show claim (include evidence in the decision reason)
+            <label className="portal-field mt-2 mb-4">Ruling type
+              <select value={forfeitType} onChange={e=>setForfeitType(e.target.value as ""|"noShow"|"other")}>
+                <option value="">Choose the reason type</option>
+                <option value="noShow">No-show / missed deadline</option>
+                <option value="other">Other documented league violation</option>
+              </select>
             </label>
-            <p className="mb-3 text-sm text-slate-300">A no-show requires a missed confirmed tipoff or an expired weekly deadline. An unaccepted proposal does not count.</p>
+            <p className="mb-3 text-sm text-slate-300">A no-show requires a missed confirmed tipoff or an expired deadline after the week opened. Unaccepted proposals and dates before the previous week closed do not count. Include evidence in the decision reason.</p>
             <div className="portal-actions">
               {(["home", "away"] as const).map(winner => <button className={button} key={winner}
-                onClick={() => rule("forfeit", { winner, noShow, evidence: reason })}>Forfeit · {game[winner].name} wins</button>)}
-              <button className={button} onClick={() => rule("double-forfeit", { noShow, evidence: reason })}>Record double forfeit</button>
+                disabled={!forfeitType || !reason.trim()} onClick={() => rule("forfeit", { winner, noShow:forfeitType==="noShow", evidence: reason })}>Forfeit · {game[winner].name} wins</button>)}
+              <button className={button} disabled={!forfeitType || !reason.trim()} onClick={() => rule("double-forfeit", { noShow:forfeitType==="noShow", evidence: reason })}>Record double forfeit</button>
             </div>
           </details>}
           {leadership && game.state==="double-forfeited" && game.stage!=="regular" && <div className="w-full space-y-2"><p>Playoff advancement requires leadership adjudication.{game.advanceSchool && " Advancement recorded."}</p>{(["home","away"] as const).map(side=><button key={side} className={button} disabled={!reason.trim()} onClick={()=>void run(async()=>{
@@ -381,6 +390,8 @@ function SeasonActions({schedule,refresh}:{schedule:Schedule;refresh:()=>void}) 
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const confirm = useConfirmation();
+  const [firstSunday,setFirstSunday]=useState("");
+  const validSunday=sundayDate(firstSunday)&&firstSunday>=chicagoToday();
   const season=schedule.initialize ?? schedule.season;
   const week=schedule.nextWeek??schedule.progress?.week;
   if (!season || (!schedule.initialize && !week)) return null;
@@ -397,7 +408,17 @@ function SeasonActions({schedule,refresh}:{schedule:Schedule;refresh:()=>void}) 
   }
   return <div className="mt-4 space-y-4">
     <div className="portal-actions empty:hidden">
-    {schedule.initialize && <button disabled={busy} className={button} onClick={()=>void apply("initialize","Generate 224 regional games and publish opening rankings?")}>{schedule.schedulePaused ? "Generate schedule for season " : "Generate season "}{season}</button>}
+    {schedule.initialize && <div className="w-full space-y-3">
+      <label className="portal-field">Week 1 deadline (Sunday, 11 PM Central)
+        <input type="date" min={chicagoToday()} value={firstSunday} disabled={busy} onChange={e=>setFirstSunday(e.target.value)} required />
+      </label>
+      {firstSunday && !validSunday && <p role="alert" className="text-amber-200">Choose today or a future Sunday.</p>}
+      {validSunday && <dl className="grid gap-2 text-sm sm:grid-cols-3">
+        {[[1,"Week 1"],[14,"Regular season ends"],[19,"Scheduled national finals"]].map(([number,label])=><div key={label}><dt className="text-slate-400">{label}</dt><dd className="font-bold">{roundDate(firstSunday,Number(number))}</dd></div>)}
+      </dl>}
+      <p className="text-sm text-slate-300">224 regional matchups; weekly deadlines are Sundays at 11 PM Central. Coaches agree on tipoff times. Confirm the calendar before generating.</p>
+      <button disabled={busy || !validSunday} className={button} onClick={()=>void apply("initialize","Generate 224 regional games for Season "+season+"? Week 1 closes "+roundDate(firstSunday,1)+" at 11 PM Central. Confirm the calendar.",{firstSunday})}>{schedule.schedulePaused ? "Generate schedule for season " : "Generate season "}{season}</button>
+    </div>}
     {!schedule.initialize && schedule.nextWeek && schedule.nextWeek<=19 && <button disabled={busy || !schedule.progress?.canClose} className={button} onClick={()=>void apply("close","Close the completed week and publish rankings?")}>Close week {week}</button>}
     {schedule.nextWeek && schedule.nextWeek>=15 && schedule.nextWeek<=19 && !schedule.progress?.assigned && <button className={button} disabled={busy} onClick={()=>void apply("assignPlayoffs","Assign the next fixed playoff round from official results?")}>Assign playoff round {week}</button>}
     {schedule.nextWeek===20 && <button className={button} disabled={busy} onClick={()=>void apply("archive","Archive this season after both championships and all disputes are finalized?")}>Archive season {season}</button>}
@@ -633,6 +654,7 @@ export default function GameReports({ school }: { school: null }) {
             {progress.closedWeek ? "Closed through week " + progress.closedWeek + ". " : "Opening rankings published. "}
             {progress.unresolved} unresolved games through this week. {progress.canClose ? "Ready for manual closure." : "Closure pending."}
           </p>
+          {progress.deadlineStale && <p role="alert" className="text-amber-200">This deadline elapsed before the previous week closed. Extend this week to a future time before recording deadline-based no-shows.</p>}
           {progress.deadline && <p className="text-sm">
             Deadline · {new Date(progress.deadline).toLocaleString("en-US", { timeZone: "America/Chicago", dateStyle: "medium", timeStyle: "short" })} Central time
           </p>}

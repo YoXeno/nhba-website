@@ -2,9 +2,10 @@ import { rpcAccess } from "@/lib/portal-access";
 import { authorizedPost, databaseError, failure, reply } from "@/lib/results/http";
 import { hasCapability } from "@/lib/discord-policy";
 import { validSlug } from "@/lib/results/public";
+import { sundayDate } from "@/lib/results/calendar";
 
 export async function POST(request: Request) {
-  return authorizedPost(request, async (admin, actor, { action, season, week, until, reason, game, winner, repair }, access) => {
+  return authorizedPost(request, async (admin, actor, { action, season, week, until, reason, game, winner, repair, firstSunday }, access) => {
     const auth = {p_access:rpcAccess(access),p_actor:actor};
     const validReason = typeof reason==="string" && reason.trim().length>0 && reason.length<=1500;
     if (action==="extend") {
@@ -39,9 +40,12 @@ export async function POST(request: Request) {
       if(error?.message==="protest_window_open")return failure(409,"Wait until the final 24-hour coach protest window closes.");
       return error ? databaseError(error) : reply({ok:true});
     }
+    if (action==="initialize" && !sundayDate(firstSunday)) return failure(400,"Choose the first Sunday deadline in Central time.");
     const { error } = action === "initialize"
-      ? await admin.rpc("start_competition", args)
+      ? await admin.rpc("start_competition_on", {...args,p_first_sunday:firstSunday})
       : await admin.rpc("close_competition_week", { ...args, p_week: week });
+    if(error?.message==="calendar_past") return failure(409,"The selected Sunday at 11 PM Central has passed. Choose a future deadline.");
+    if(error?.message==="calendar_conflict") return failure(409,"The season calendar changed. Refresh before generating another schedule.");
     return error ? databaseError(error) : reply({ ok: true });
   });
 }

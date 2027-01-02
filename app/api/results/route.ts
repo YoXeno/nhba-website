@@ -6,7 +6,7 @@ import { authorizedPost, databaseError, failure, reply } from "@/lib/results/htt
 import { hasCapability } from "@/lib/discord-policy";
 
 const actions = new Set(["context","pregame","propose","confirm","start","preview","submit","correct","dispute","reject","previewCorrection","history",
-  "flag","verify","forfeit","double-forfeit","ffl","choose","replay","segments"]);
+  "flag","verify","forfeit","double-forfeit","ffl","choose","replay","reschedule","segments"]);
 
 function boxScore(report: { home: number; away: number; lines: Line[] },includePlayer=false) {
   return {
@@ -41,7 +41,7 @@ export async function POST(request: Request) {
       }
       const { season: number, closed_week } = season.data;
       const query = admin.from("competition_games")
-        .select("id,week,stage,home,away,tipoff,proposed_by,version,state,candidate,result,rejection_note,choice,completed_at,advance_school")
+        .select("id,week,stage,home,away,tipoff,proposed_by,version,state,candidate,result,rejection_note,choice,completed_at,advance_school,started_at")
         .eq("season", number).order("week");
       const [{data,error},deadlineRead] = await Promise.all([staff ? query : query.or(`home.eq.${team!.id},away.eq.${team!.id}`),
         admin.from("competition_deadlines").select("week,deadline,extended_until").eq("season",number)]);
@@ -56,6 +56,11 @@ export async function POST(request: Request) {
       const resetCheck=resetCandidate ? await admin.rpc("can_reset_competition_schedule",{p_season:number}) : null;
       const resetGame=resetCheck?.data===true && !resetCheck.error ? data[0].id : undefined;
       const deadlines=new Map(deadlineRead.data.map(d=>[d.week,d.extended_until??d.deadline]));
+      const activeDeadline=deadlines.get(closed_week+1);
+      const opening=closed_week>0 && closed_week<19 && activeDeadline
+        ? await admin.rpc("week_time_actionable",{p_season:number,p_week:closed_week+1,p_time:activeDeadline}) : null;
+      if(opening?.error) return failure(503,"Calendar unavailable.");
+      const deadlineStale=opening?.data===false;
       const school = (id: string) => {
         const row = schools.data.find(s => s.id === id);
         if (!row) throw new Error("Missing school");
@@ -77,8 +82,10 @@ export async function POST(request: Request) {
           canForfeit: leadership && g.week <= closed_week+1 &&
             ["assigned","proposed","scheduled","playing","pending","disputed"].includes(g.state) &&
             !g.candidate?.violations?.length && !g.candidate?.review,
+          canReschedule: leadership && g.week>closed_week && ["proposed","scheduled"].includes(g.state) &&
+            !g.started_at && !g.result && !g.candidate,
           canStart: g.state === "scheduled" && g.week <= closed_week + 1 && Date.parse(g.tipoff) <= Date.now() &&
-            (!deadlines.has(g.week) || Date.parse(deadlines.get(g.week))>=Date.now()),
+            deadlines.has(g.week) && Date.parse(deadlines.get(g.week))>=Date.now(),
           report: report ? boxScore(report,staff) : null,
         };
       });
@@ -94,6 +101,7 @@ export async function POST(request: Request) {
         official:weekGames.filter(g=>g.result).length, unresolved,
         canClose:nextWeek<=19 && weekGames.length===expected && unresolved===0 && bracket?.data!==false,
         deadline:deadlines.get(nextWeek)??null, bracketHeld:bracket?.data===false,
+        ...(deadlineStale ? {deadlineStale:true} : {}),
         ...(nextWeek===20 ? {archiveReadyAt:new Date(Math.max(...data.map(g=>Date.parse(g.completed_at)||0))+86400000).toISOString()} : {}),
       } : undefined;
       return reply({ school: name, season: number, games, progress, nextWeek:leadership ? nextWeek : undefined,
@@ -143,6 +151,7 @@ export async function POST(request: Request) {
         .eq("game_id",game).order("version",{ascending:false});
       return events.error ? failure(503,"History unavailable.") : reply({ events: events.data });
     }
+    if(action==="reschedule" && (!access.isLeadership || !ctx.canResolve)) return failure(403,"Independent Founder or Overseer required.");
     if (["previewCorrection","correct","verify","reject"].includes(action) && !ctx.canRule) {
       return failure(403, "An independent reviewer is required.");
     }
@@ -207,7 +216,7 @@ export async function POST(request: Request) {
     });
     if (result.error?.message === "short_roster") return failure(409, "Each school needs five eligible players at tipoff.");
     if (result.error?.message === "not_due") return failure(409, "Check the tipoff time and previous week's closure.");
-    if (result.error?.message === "no_show_not_due") return failure(409,"No-show rulings require a missed confirmed tipoff or an expired weekly deadline. An unaccepted proposal does not count.");
+    if (result.error?.message === "no_show_not_due") return failure(409,"No-show rulings require a missed confirmed tipoff or an expired deadline after the week opened. Unaccepted proposals and dates before the previous week closed do not count.");
     if (result.error?.message === "protest_deadline") return failure(409,"The 24-hour coach protest window has closed.");
     if (!result.error) after(async () => { await dispatchGameNotifications(game).catch(() => undefined); });
     return result.error ? databaseError(result.error) : reply(result.data);

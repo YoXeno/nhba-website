@@ -75,3 +75,80 @@ test("leadership can pause and regenerate the current untouched schedule without
   await assert.rejects(rows("select can_reset_competition_schedule(2)"),{code:"42501"});
   await assert.rejects(reset(fresh[0].id),{code:"42501"});
 });
+
+test("calendar generation requires an explicit future Sunday and preserves existing schedules",async t=>{
+  const db=await database();t.after(()=>db.close());await fixture(db,3);
+  const rows=async(q,args=[]) => (await db.query(q,args)).rows;
+  const one=async(q,args=[]) => (await rows(q,args))[0];
+  const {first,next,past,weekday}=await one(`select (current_date+(7-extract(dow from current_date)::int)%7+14)::text first,
+    (current_date+(7-extract(dow from current_date)::int)%7+21)::text next,
+    (current_date+(7-extract(dow from current_date)::int)%7-14)::text past,
+    (current_date+(7-extract(dow from current_date)::int)%7+15)::text weekday`);
+  const init=(date,who=leader,n=1)=>rows(`select start_competition_on($1,${auth(n)},1,$2::date)`,[who,date]);
+  await assert.rejects(init(first,head(2),2),{code:"42501"});
+  await assert.rejects(init(null),{code:"22023"});
+  await assert.rejects(init(weekday),{code:"22023"});
+  await assert.rejects(init(past),/calendar_past/);
+  assert.equal((await one("select count(*)::int n from competition_seasons")).n,0);
+  await init(first);
+  assert.equal((await one("select count(*)::int n from competition_games")).n,224);
+  const calendar=()=>rows("select week,deadline,extended_until from competition_deadlines order by week");
+  const before=await calendar();
+  assert.equal(before.length,19);
+  assert.equal((await one("select bool_and(deadline=chicago_deadline($1::date+(week-1)*7)) ok from competition_deadlines",[first])).ok,true);
+  await init(first);
+  await assert.rejects(init(next),/calendar_conflict/);
+  assert.deepEqual(await calendar(),before);
+  assert.equal((await one("select count(*)::int n from league_audit where action='initialize_calendar'")).n,1);
+  const game=(await one("select id from competition_games limit 1")).id;
+  await rows(`select reset_competition_schedule($1,${auth(1)},1,$2,'Fixture premature start')`,[leader,game]);
+  assert.deepEqual(await calendar(),[]);
+  await init(next);
+  assert.equal((await one("select bool_and(deadline=chicago_deadline($1::date+(week-1)*7)) ok from competition_deadlines",[next])).ok,true);
+  assert.equal((await one("select count(*)::int n from competition_games")).n,224);
+  await db.exec("reset role;set role authenticated");
+  await assert.rejects(init(next),{code:"42501"});
+  await assert.rejects(rows("select week_time_actionable(1,1,now())"),{code:"42501"});
+});
+
+test("late week opening protects stale no-show dates and lets independent leadership clear unstarted tipoffs",async t=>{
+  const db=await database();t.after(()=>db.close());await fixture(db,4);
+  const rows=async(q,args=[]) => (await db.query(q,args)).rows;
+  const one=async(q,args=[]) => (await rows(q,args))[0];
+  await rows(`select start_competition($1,${auth(1)},1)`,[leader]);
+  const game=await one("select g.id,h.name home,a.name away from competition_games g join schools h on h.id=g.home join schools a on a.id=g.away where g.week=2 order by g.id limit 1");
+  await db.exec("reset role");await mapHeads(db,[[2,game.home],[3,game.away]]);await db.exec("set role service_role");
+  let seq=0;
+  const act=(id,action,version,data={},who=leader,n=1,reason="Fixture evidence")=>one(`select result_command($1,${auth(n)},$2,$3,$4,$5,$6,$7,null) r`,[who,id,action,version,"calendar-"+(++seq),reason,data]);
+  const future=(await one("select (now()+interval '1 hour')::text t")).t;
+  await act(game.id,"propose",0,{tipoff:future},head(2),2);
+  await act(game.id,"confirm",1,{},head(3),3);
+  assert.equal((await one("select week_time_actionable(1,2,now()+interval '1 hour') ok")).ok,false);
+  // The appointment and deadline elapsed before week two could open.
+  await rows("update competition_games set tipoff=now()-interval '2 hours' where id=$1",[game.id]);
+  await rows("update competition_deadlines set deadline=now()-interval '1 hour',extended_until=null where season=1 and week=2");
+  const absent={winner:"home",noShow:true,evidence:"Fixture missed time"};
+  await assert.rejects(act(game.id,"forfeit",2,absent),/bad_state/);
+  for(const g of await rows("select id from competition_games where week=1"))await act(g.id,"forfeit",0,{winner:"home"});
+  await rows(`select close_competition_week($1,${auth(1)},1,1)`,[leader]);
+  assert.equal((await one("select week_time_actionable(1,2,game_deadline(1,2)) ok")).ok,false);
+  await assert.rejects(act(game.id,"forfeit",2,absent),/no_show_not_due/);
+  await assert.rejects(act(game.id,"double-forfeit",2,absent),/no_show_not_due/);
+  await assert.rejects(act(game.id,"reschedule",2,{},head(2),2),{code:"42501"});
+  await assert.rejects(act(game.id,"reschedule",2,{},leader,1,""),{code:"22023"});
+  assert.equal((await act(game.id,"reschedule",2)).r.state,"assigned");
+  assert.equal((await one("select tipoff from competition_games where id=$1",[game.id])).tipoff,null);
+  assert.equal((await one("select count(*)::int n from game_events where game_id=$1 and action='confirm'",[game.id])).n,1);
+  assert.deepEqual((await rows("select recipient from game_notifications where game=$1 and kind='tipoffReset' and state='queued' order by recipient",[game.id])).map(r=>r.recipient),["away","home"]);
+  await assert.rejects(act(game.id,"confirm",2,{},head(3),3),{code:"40001"});
+  const newDeadline=(await one("select (now()+interval '2 days')::text t")).t;
+  await rows(`select extend_competition_week($1,${auth(1)},1,2,$2,'Fixture delay')`,[leader,newDeadline]);
+  assert.equal((await one("select week_time_actionable(1,2,game_deadline(1,2)) ok")).ok,true);
+  await act(game.id,"propose",3,{tipoff:future},head(2),2);
+  await act(game.id,"confirm",4,{},head(3),3);
+  await assert.rejects(act(game.id,"forfeit",5,absent),/no_show_not_due/);
+  // Simulate actual post-opening expiry; only then is a no-show allowed.
+  await db.exec("reset role;update ranking_releases set published_at=now()-interval '3 hours' where season=1 and week=1;set role service_role");
+  await rows("update competition_games set tipoff=now()-interval '1 hour' where id=$1",[game.id]);
+  assert.equal((await act(game.id,"forfeit",5,absent)).r.state,"forfeited");
+});
