@@ -70,6 +70,9 @@ async function deliver(admin:Admin,job:Job):Promise<Outcome> {
     if(delay>0)return {state:"queued",delay:delay+1};
     content="**Game report overdue · "+matchup+"**\nThe game has no accepted submission. Review the league portal.";
     if(job.recipient!=="staffAlerts")buttons=[{type:1,components:[link]}];
+  } else if(job.kind==="multiReport"&&job.recipient==="staffAlerts"&&["pending","disputed"].includes(game.state)){
+    content="**Multi-sheet game report · "+matchup+"**\nCompare the individual stat sheets and restart clocks in the staff review queue before approving. No official results or Elo have changed.";
+    buttons=[{type:1,components:[{type:2,style:5,label:"Open staff review",url:new URL("/staff",coachUrl()).toString()}]}];
   } else if(job.kind==="result"&&game.result){
     const result=game.result as {home?:number;away?:number;kind?:string;mercy?:boolean};
     const score=Number.isFinite(result.home)&&Number.isFinite(result.away)?safe(home.name)+" "+result.home+" – "+result.away+" "+safe(away.name):matchup;
