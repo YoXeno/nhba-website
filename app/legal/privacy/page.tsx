@@ -7,6 +7,7 @@ export const metadata: Metadata = { title: "Privacy Policy | NHBA" };
 export default function PrivacyPage() {
   return <>
     <h1 className="text-4xl font-bold text-white">Privacy Policy</h1>
+    <p className="text-sm text-slate-400">Last updated January 2, 2027 — support ticket disclosure.</p>
     <p>The National High School Basketball Association (NHBA) is an independent Roblox basketball league run by the NHBA administration, led by Xeno (Discord: bh_xeno). This policy explains how our website, Discord bot and related league services handle information and how to make a private request.</p>
     <section>
       <h2 className="mb-2 text-xl font-bold text-white">1. Information we collect</h2>
