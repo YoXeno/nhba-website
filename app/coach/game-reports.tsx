@@ -265,6 +265,7 @@ function GameDetail({ game, refresh, staff, leadership, readOnly, checkEligibili
             <label className="mt-2 mb-4 block">
               <input type="checkbox" checked={noShow} onChange={e => setNoShow(e.target.checked)} /> No-show claim (include evidence in the decision reason)
             </label>
+            <p className="mb-3 text-sm text-slate-300">A no-show requires a missed confirmed tipoff or an expired weekly deadline. An unaccepted proposal does not count.</p>
             <div className="portal-actions">
               {(["home", "away"] as const).map(winner => <button className={button} key={winner}
                 onClick={() => rule("forfeit", { winner, noShow, evidence: reason })}>Forfeit · {game[winner].name} wins</button>)}

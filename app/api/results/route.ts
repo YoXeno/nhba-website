@@ -197,6 +197,7 @@ export async function POST(request: Request) {
     });
     if (result.error?.message === "short_roster") return failure(409, "Each school needs five eligible players at tipoff.");
     if (result.error?.message === "not_due") return failure(409, "Check the tipoff time and previous week's closure.");
+    if (result.error?.message === "no_show_not_due") return failure(409,"No-show rulings require a missed confirmed tipoff or an expired weekly deadline. An unaccepted proposal does not count.");
     if (result.error?.message === "protest_deadline") return failure(409,"The 24-hour coach protest window has closed.");
     if (!result.error) after(async () => { await dispatchGameNotifications(game).catch(() => undefined); });
     return result.error ? databaseError(result.error) : reply(result.data);

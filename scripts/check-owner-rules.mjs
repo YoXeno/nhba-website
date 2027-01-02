@@ -195,3 +195,53 @@ test("routine approvals, coach protest window, documented no-show, both-side rep
   await assert.rejects(act(1,leader,noShow.id,"forfeit",0,{winner:"home",noShow:true}),{code:"22023"});
   await act(1,leader,noShow.id,"forfeit",0,{winner:"home",noShow:true,evidence:"Confirmed scheduled absence with coach message"});
 });
+
+test("no-show rulings require a missed agreed tipoff or expired weekly deadline",async t=>{
+  const db=await database();t.after(()=>db.close());await fixture(db);const one=row(db);
+  await one(`select start_competition($1,${auth(1)},1)`,[leader]);
+  const games=(await db.query("select id,home,away from competition_games where week=1 order by id limit 5")).rows;
+  await db.query("update competition_deadlines set extended_until=greatest(deadline,now())+interval '2 days' where season=1 and week=1");
+  let seq=0;
+  const act=(game,action,version,details)=>one(`select result_command($1,${auth(1)},$2,$3,$4,$5,'Documented fixture evidence',$6,null) r`,[leader,game,action,version,`no-show-${++seq}`,details]);
+  const absent={winner:"home",noShow:true,evidence:"Documented player absence"};
+  // A unilateral proposal, even in the past, is not a missed agreed tipoff.
+  await one("update competition_games set state='proposed',proposed_by='home',tipoff=now()-interval '1 hour' where id=$1",[games[0].id]);
+  await assert.rejects(act(games[0].id,"forfeit",0,absent),/no_show_not_due/);
+  await assert.rejects(act(games[0].id,"double-forfeit",0,absent),/no_show_not_due/);
+  assert.equal((await one("select version from competition_games where id=$1",[games[0].id])).version,0);
+  assert.equal((await one("select count(*)::int n from game_events where game_id=$1",[games[0].id])).n,0);
+  // Disputing a separate, non-no-show forfeit cannot turn its old proposal into a confirmed tipoff.
+  await act(games[0].id,"forfeit",0,{winner:"home"});
+  await act(games[0].id,"dispute",1,{});
+  await assert.rejects(act(games[0].id,"forfeit",2,absent),/no_show_not_due/);
+  // A confirmed appointment must actually have passed.
+  await one("update competition_games set state='scheduled',tipoff=now()+interval '1 hour' where id=$1",[games[1].id]);
+  await assert.rejects(act(games[1].id,"forfeit",0,absent),/no_show_not_due/);
+  await one("update competition_games set tipoff=now()-interval '1 hour' where id=$1",[games[1].id]);
+  await act(games[1].id,"forfeit",0,absent);
+  // A true confirmation remains valid evidence through a dispute, but not after replay.
+  const [home,away]=await Promise.all([one("select name from schools where id=$1",[games[4].home]),one("select name from schools where id=$1",[games[4].away])]);
+  await db.exec("reset role");await mapHeads(db,[[2,home.name],[3,away.name]]);await db.exec("set role service_role");
+  const future=(await one("select (now()+interval '1 hour')::text tipoff")).tipoff;
+  const coachAct=(n,action,version,details={})=>one(`select result_command($1,${auth(n)},$2,$3,$4,$5,null,$6,null) r`,[head(n),games[4].id,action,version,`coach-no-show-${++seq}`,details]);
+  await coachAct(2,"propose",0,{tipoff:future});
+  await coachAct(3,"confirm",1);
+  await one("update competition_games set tipoff=now()-interval '1 hour' where id=$1",[games[4].id]);
+  await act(games[4].id,"forfeit",2,absent);
+  await act(games[4].id,"dispute",3,{});
+  await act(games[4].id,"forfeit",4,absent);
+  await act(games[4].id,"dispute",5,{});
+  await act(games[4].id,"replay",6,{});
+  await coachAct(2,"propose",7,{tipoff:future});
+  await one("update competition_games set tipoff=now()-interval '1 hour' where id=$1",[games[4].id]);
+  await assert.rejects(act(games[4].id,"forfeit",8,absent),/no_show_not_due/);
+  await act(games[4].id,"forfeit",8,{winner:"home"});
+  await act(games[4].id,"dispute",9,{});
+  await assert.rejects(act(games[4].id,"forfeit",10,absent),/no_show_not_due/);
+  // An expired effective weekly deadline permits an evidence-backed no-show without any agreed time.
+  await one("update competition_games set state='proposed',proposed_by='away',tipoff=now()-interval '2 hours' where id=$1",[games[2].id]);
+  await one("update competition_deadlines set deadline=now()-interval '1 hour',extended_until=null where season=1 and week=1");
+  await act(games[2].id,"forfeit",0,absent);
+  await act(games[3].id,"double-forfeit",0,absent);
+  assert.equal((await one("select result->>'kind' kind from competition_games where id=$1",[games[3].id])).kind,"double-forfeit");
+});
