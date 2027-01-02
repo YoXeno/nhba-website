@@ -236,6 +236,34 @@ test("assigned games and previews stay school scoped and submissions recalculate
   assert.equal((await send({...native,action:"submit"})).status,200);
   assert.deepEqual(competition.actions.at(-1).p_originals,[raw]);
   assert.deepEqual(competition.actions.at(-1).p_data.hashes,write.p_data.hashes);
+  const restarted=JSON.parse(raw);
+  restarted.Home.Player0.FreeThrowsAttempted=5;
+  restarted.Home.Player0.FreeThrowsMade=4;
+  restarted.Away.Player1.FreeThrowsAttempted=9;
+  restarted.Away.Player1.FreeThrowsMade=9;
+  const files=[raw,JSON.stringify(restarted)];
+  const endings=[{quarter:3,remainingSeconds:150},{quarter:4,remainingSeconds:0}];
+  const clock={...body,exports:files,timing:{quarterSeconds:360,endings}};
+  const clockPreview=await (await send(clock)).json();
+  assert.deepEqual([clockPreview.home,clockPreview.away,clockPreview.quarters,clockPreview.elapsedSeconds],[36,29,4,1440]);
+  assert.deepEqual(clockPreview.segmentEndings,endings);
+  assert.doesNotMatch(JSON.stringify(clockPreview),/private|roblox|held|hashes/);
+  assert.equal((await send({...clock,action:"submit"})).status,200);
+  assert.deepEqual(competition.actions.at(-1).p_originals,files);
+  assert.deepEqual(competition.actions.at(-1).p_data.segmentEndings,endings);
+  assert.equal(competition.actions.at(-1).p_data.home,36);
+  const candidate=competition.actions.at(-1).p_data;
+  assert.equal((await send({...clock,timing:{quarterSeconds:360,endings:[{quarter:3,remainingSeconds:150},{quarter:3,remainingSeconds:180}]}})).status,422);
+  assert.equal((await send({action:"segments",game:id,version:1})).status,403);
+  context.candidate=candidate;
+  f.grant(leader);
+  assert.equal((await send({action:"segments",game:id,version:1})).status,403);
+  context.canReview=true;
+  const sheets=await (await send({action:"segments",game:id,version:1})).json();
+  assert.deepEqual(sheets.items.map(s=>[s.home,s.away]),[[32,20],[4,9]]);
+  assert.deepEqual(sheets.items[1].comparison,{same:0,changed:2,added:0,absent:0});
+  assert.doesNotMatch(JSON.stringify(sheets),/private|roblox|held|hashes/);
+  assert.equal((await send({action:"segments",game:id,version:0})).status,409);
 });
 
 test("only independent staff review reports, with no access to original uploads or private identity fields",async()=>{
