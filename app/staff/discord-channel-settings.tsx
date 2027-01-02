@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { usePortal } from "@/app/portal-shell";
 import {
-  channelPurposes, destinations, validateChannels, type Channel, type Destinations, type Purpose,
+  channelPurposes, destinations, matchesPurpose, validateChannels, type Channel, type Destinations, type Purpose,
 } from "@/lib/discord-channel-policy";
 
 type Saved = { settings: Destinations; revision: number; channels: Channel[] };
@@ -93,7 +93,7 @@ export default function DiscordChannelSettings() {
       {saved && <>
         <div className="grid gap-4 md:grid-cols-2">
           {(Object.entries(channelPurposes) as [Purpose, string][]).map(([key, label]) => {
-            const choices = saved.channels.filter(c => key !== "staffAlerts" || c.private);
+            const choices = saved.channels.filter(c => matchesPurpose(key,c));
             const selected = draft[key] ?? "";
             return (
               <label key={key} className="portal-field">
@@ -121,9 +121,9 @@ export default function DiscordChannelSettings() {
           })}
         </div>
         <p className="text-sm leading-6 text-slate-300">
-          Staff alerts require a separate channel hidden from @everyone. Keep sensitive evidence in the staff portal.
+          Staff and support alerts each require a separate channel hidden from @everyone. Support alerts require an explicit @everyone view denial and view access only for leadership, Tickets Support and the NHBA bot. Ticket contents stay in the portal.
         </p>
-        {!valid && <p role="alert" className="text-sm text-amber-200">Remove unavailable channels and choose a separate private staff alerts destination.</p>}
+        {!valid && <p role="alert" className="text-sm text-amber-200">Remove unavailable channels and choose distinct private alert destinations.</p>}
         <button className="button button-primary" type="button" onClick={save} disabled={busy || !changed || !valid}>
           {busy ? "Working…" : "Save channels"}
         </button>

@@ -20,7 +20,7 @@ export async function POST(request:Request) {
     const settings=destinations(body.settings);
     if(!settings||typeof body.revision!=="number"||!Number.isSafeInteger(body.revision)||body.revision<0) return failure(400,"Invalid channel settings.");
     const channels=await listDeliveryChannels();
-    if(!validateChannels(settings,channels)) return failure(400,"Choose available channels. Staff alerts need a separate channel hidden from @everyone.");
+    if(!validateChannels(settings,channels)) return failure(400,"Choose available channels. Choose distinct private destinations. Support alerts must be restricted to leadership, Tickets Support and the NHBA bot.");
     const {data,error}=await admin.rpc("set_discord_channels",{p_access:rpcAccess(access),p_actor:actor,p_revision:body.revision,p_channels:settings});
     if(error) return error.code==="40001"?failure(409,"Settings changed. Refresh and retry."):error.code==="42501"?failure(403,"Founder or Overseer required."):failure(503,"Could not save channel settings.");
     return reply({settings,revision:data,channels});

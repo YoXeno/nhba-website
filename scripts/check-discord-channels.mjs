@@ -6,7 +6,9 @@ import ts from "typescript";
 import { database, fixture, leader, head } from "./test-database.mjs";
 
 const exports={};
-compileFunction(ts.transpileModule(readFileSync("lib/discord-channel-policy.ts","utf8"),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,["exports"])(exports);
+const policy={};
+compileFunction(ts.transpileModule(readFileSync("lib/discord-policy.ts","utf8"),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,["exports"])(policy);
+compileFunction(ts.transpileModule(readFileSync("lib/discord-channel-policy.ts","utf8"),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,["require","exports"])(()=>policy,exports);
 const {destinations,selectableChannels,validateChannels}=exports;
 const guild="1565815822738526390", bot="1000000000000001", role="1000000000000002";
 const publicId="1000000000000003", privateId="1000000000000004", blocked="1000000000000005";
@@ -14,6 +16,8 @@ test("Discord destinations reject unknown keys, unsafe IDs and shared staff dest
   assert.equal(destinations({unknown:publicId}),null);
   assert.equal(destinations({announcements:123}),null);
   assert.equal(destinations({announcements:publicId,staffAlerts:publicId}),null);
+  assert.equal(destinations({supportAlerts:privateId,staffAlerts:privateId}),null);
+  assert.equal(destinations({supportAlerts:publicId,announcements:publicId}),null);
   assert.deepEqual(destinations({announcements:publicId}),{announcements:publicId});
 });
 test("channel selector respects role/member overrides, channel types and guild boundaries",()=>{
@@ -25,6 +29,12 @@ test("channel selector respects role/member overrides, channel types and guild b
   ]);
   assert.deepEqual(channels.map(c=>[c.id,c.private]),[[publicId,false],[privateId,true]]);
   assert.equal(validateChannels({staffAlerts:publicId},channels),false);
+  assert.equal(validateChannels({supportAlerts:publicId},channels),false);
+  assert.equal(validateChannels({supportAlerts:privateId},channels),false);
+  const supportChannel=selectableChannels(guild,bot,[role],[{id:guild,permissions:"3072"},{id:role,permissions:"0",tags:{bot_id:bot}}],[
+    make(privateId,"support",[{id:guild,type:0,deny:"1024",allow:"0"},{id:role,type:0,deny:"0",allow:"1024"},{id:policy.roles.staff.support,type:0,deny:"0",allow:"1024"}]),
+  ]);
+  assert.equal(validateChannels({supportAlerts:privateId},supportChannel),true);
   assert.equal(validateChannels({staffAlerts:privateId,announcements:publicId},channels),true);
   assert.equal(validateChannels({announcements:blocked},channels),false);
 });
@@ -39,7 +49,8 @@ test("private settings RPC enforces leadership, validates input, audits changes 
     await assert.rejects(save(leader,other,0,{announcements:publicId}),{code:"42501"});
     await assert.rejects(save(leader,owner,0,{announcements:"bad"}),{code:"22023"});
     await assert.rejects(save(leader,owner,0,{staffAlerts:publicId,announcements:publicId}),{code:"22023"});
-    const settings={announcements:publicId,staffAlerts:privateId};
+    await assert.rejects(save(leader,owner,0,{staffAlerts:privateId,supportAlerts:privateId}),{code:"22023"});
+    const settings={announcements:publicId,staffAlerts:privateId,supportAlerts:"1000000000000009"};
     assert.equal((await save(leader,owner,0,settings)).rows[0].revision,1);
     assert.equal((await save(leader,owner,1,settings)).rows[0].revision,1);
     await assert.rejects(save(leader,owner,0,{}),{code:"40001"});

@@ -17,10 +17,16 @@ test("player tickets reuse private cases, isolate ownership and staff notes, and
   const call = async (n, grants, action, id = null, subject = null, category = null, message = null, request = null) => (
     await db.query(`select support_ticket_command($1,${auth(n)},$2,$3,$4,$5,$6,$7) data`, [grants,action,id,subject,category,message,request])
   ).rows[0].data;
+  const jobs = async id => (await db.query("select kind,state,attempts from support_notifications where ticket=$1 order by kind",[id])).rows;
   const ticket = randomUUID(), original = "I cannot finish linking Roblox";
   assert.deepEqual(await call(5,access(5),"list"),[]);
   assert.deepEqual(await call(5,access(5),"create",ticket,"Verification","account",original),{id:ticket});
   assert.deepEqual(await call(5,access(5),"create",ticket,"Verification","account",original),{id:ticket});
+  assert.deepEqual(await jobs(ticket),[{kind:"created",state:"queued",attempts:0}]);
+  const claim = (await db.query("select * from claim_support_notification($1)",[ticket])).rows[0];
+  assert.equal(claim.state,"sending");
+  assert.equal((await db.query("select * from claim_support_notification($1)",[ticket])).rows.length,0);
+  await db.query("update support_notifications set state='sent' where id=$1",[claim.id]);
   await assert.rejects(call(5,access(5),"create",ticket,"Changed","account",original),{code:"23505"});
   await assert.rejects(call(5,access(4),"list"),{code:"42501"});
   assert.equal((await call(5,access(5),"list")).length,1);
@@ -40,11 +46,13 @@ test("player tickets reuse private cases, isolate ownership and staff notes, and
   await call(5,access(5),"reply",ticket,null,null,"Follow-up",playerMessage);
   await call(3,support,"staffReply",ticket,null,null,"Try signing in again.",staffMessage);
   await call(3,support,"staffReply",ticket,null,null,"Try signing in again.",staffMessage);
+  assert.deepEqual((await jobs(ticket)).map(j=>[j.kind,j.state]),[["created","sent"],["requesterReply","queued"],["staffReply","queued"]]);
   const own = await call(5,access(5),"thread",ticket);
   assert.deepEqual(own.messages.map(m=>m.from),["requester","staff"]);
   for (const m of own.messages) assert.deepEqual(Object.keys(m).sort(),["createdAt","from","id","message"]);
   assert.ok(!JSON.stringify(own).includes(actor(3)));
   await db.query(`select staff_case_command($1,${auth(3)},'resolve',null,$2,null,null,'PRIVATE INTERNAL NOTE')`,[support,ticket]);
+  assert.deepEqual((await jobs(ticket)).map(j=>[j.kind,j.state]),[["created","sent"],["requesterReply","skipped"],["resolved","queued"],["staffReply","skipped"]]);
   const closed = await call(5,access(5),"thread",ticket);
   assert.equal(closed.status,"closed");
   assert.ok(!JSON.stringify(closed).includes("PRIVATE INTERNAL NOTE"));
@@ -52,6 +60,7 @@ test("player tickets reuse private cases, isolate ownership and staff notes, and
   await assert.rejects(call(5,access(5),"reply",ticket,null,null,"Too late",randomUUID()),/case_closed/);
   // Existing staff-created support reports are not surfaced to the account as a player ticket.
   const legacy = (await db.query(`select staff_case_command($1,${auth(1)},'create','support',null,null,null,'Internal report') data`,[leader])).rows[0].data.id;
+  assert.deepEqual(await jobs(legacy),[]);
   assert.deepEqual(await call(1,leader,"list"),[]);
   await assert.rejects(call(1,leader,"thread",legacy),{code:"P0002"});
   await assert.rejects(call(3,support,"staffThread",legacy),{code:"P0002"});
@@ -61,9 +70,13 @@ test("player tickets reuse private cases, isolate ownership and staff notes, and
   await assert.rejects(call(5,access(5),"create",randomUUID(),"Spam","other","Issue"),{code:"P0429"});
   await db.exec("reset role; set role authenticated;");
   await assert.rejects(db.query("select * from support_ticket_messages"),{code:"42501"});
+  await assert.rejects(db.query("select * from support_notifications"),{code:"42501"});
+  await assert.rejects(db.query("select * from claim_support_notification(null)"),{code:"42501"});
   await assert.rejects(db.query("select * from support_tickets"),{code:"42501"});
   await assert.rejects(call(5,access(5),"list"),{code:"42501"});
   await db.exec("reset role; set role anon;");
+  await assert.rejects(db.query("select * from support_notifications"),{code:"42501"});
+  await assert.rejects(db.query("select * from claim_support_notification(null)"),{code:"42501"});
   await assert.rejects(db.query("select * from support_tickets"),{code:"42501"});
   await assert.rejects(call(5,access(5),"list"),{code:"42501"});
 });

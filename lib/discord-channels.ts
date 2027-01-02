@@ -1,7 +1,7 @@
 import "server-only";
 import { guildId } from "@/lib/discord-policy";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { destinations, isSnowflake, selectableChannels, type GuildChannel, type GuildRole, type Purpose } from "@/lib/discord-channel-policy";
+import { destinations, matchesPurpose, isSnowflake, selectableChannels, type GuildChannel, type GuildRole, type Purpose } from "@/lib/discord-channel-policy";
 
 type Admin=ReturnType<typeof createAdminClient>;
 function config() {
@@ -38,7 +38,7 @@ export async function postConfiguredChannel(purpose:Purpose,content:string) {
     const channel=settings[purpose];
     if(!channel) return false;
     const allowed=await listDeliveryChannels();
-    if(!allowed.some(c=>c.id===channel&&(purpose!=="staffAlerts"||c.private))) return false;
+    if(!allowed.some(c=>c.id===channel&&matchesPurpose(purpose,c))) return false;
     const response=await fetch("https://discord.com/api/v10/channels/"+channel+"/messages",{method:"POST",headers:config(),redirect:"error",signal:AbortSignal.timeout(6000),
       body:JSON.stringify({content:content.slice(0,1900),allowed_mentions:{parse:[]}})});
     return response.ok;

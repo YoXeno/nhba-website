@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Privacy Policy | NHBA" };
 export default function PrivacyPage() {
   return <>
     <h1 className="text-4xl font-bold text-white">Privacy Policy</h1>
-    <p className="text-sm text-slate-400">Last updated January 2, 2027 — support ticket disclosure.</p>
+    <p className="text-sm text-slate-400">Last updated January 2, 2027 — support ticket and notification disclosure.</p>
     <p>The National High School Basketball Association (NHBA) is an independent Roblox basketball league run by the NHBA administration, led by Xeno (Discord: bh_xeno). This policy explains how our website, Discord bot and related league services handle information and how to make a private request.</p>
     <section>
       <h2 className="mb-2 text-xl font-bold text-white">1. Information we collect</h2>
@@ -17,7 +17,7 @@ export default function PrivacyPage() {
         <li><strong>Applications:</strong> Verified username, chosen NHBA school, league grade, position, application status and consent time. Practical Basketball username, jersey number and introduction are optional. Coaching applications record the linked identity, school and status. We no longer ask for real names; older records may contain previously submitted names, which are excluded from current application reads.</li>
         <li><strong>Competition records:</strong> Roster membership, offers, signings, transfers, eligibility and suspension information, game reports, scores, statistics, ratings, results and staff decisions as these services are used.</li>
         <li><strong>Discord bot and administration:</strong> Server, member and interaction IDs, role membership, command options, school selections, and records of staff actions and coaching assignments. The bot may check the server member list, including people who have not signed in, to validate role assignments and detect duplicate head coaches.</li>
-        <li><strong>Support tickets:</strong> If you request support, we store the linked account, category, subject, description, replies, timestamps and resolution status. Your ticket conversation is visible to you and authorized support staff. Internal case decisions are not shown to requesters. The retention and private request process below also apply to tickets.</li>
+        <li><strong>Support tickets:</strong> If you request support, we store the linked account, category, subject, description, replies, timestamps and resolution status. Your ticket conversation is visible to you and authorized support staff. Internal case decisions are not shown to requesters. The bot may send generic ticket activity notifications in a private staff channel or to your linked Discord account; ticket contents remain in the website portal. The retention and private request process below also apply to tickets.</li>
         <li><strong>Technical information:</strong> Authentication and temporary account-linking cookies, technical requests and operational logs. Hosting and authentication providers may process network addresses, browser information and request details for security and service operation.</li>
       </ul>
       <p className="mt-3">Use usernames only. Do not provide real names, birth dates, real-world school names, locations, passwords or personal contact details in applications or game reports.</p>

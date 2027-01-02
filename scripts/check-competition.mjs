@@ -198,6 +198,7 @@ test("suspended-player FFL requires a separate ruling and the winning coach's me
   exportFile.Away.Players.find(row=>row.RobloxUserId==="14").PlusMinus=-1;
   const raw=[JSON.stringify(exportFile)];
   assert.equal((await act("submit",1,combineExports(raw,ctx),2,raw)).state,"disputed");
+  assert.equal((await db.query("select count(*)::int n from game_notifications where game=$1 and kind='reportReview' and recipient='staffAlerts' and state='queued'",[game.id])).rows[0].n,1);
   for (const action of ["verify","forfeit","double-forfeit","ffl","replay"]) await assert.rejects(act(action,2,{winner:"home"}));
   await act("choose",2,{choice:"ffl"},2);
   await act("ffl",3);
@@ -248,6 +249,7 @@ test("two heads schedule, freeze eligibility, submit, receive a rejection and re
   await assert.rejects(act(1,"reject",4),{code:"22023"});
   assert.equal((await act(1,"reject",4,{},"Check final quarter")).state,"rejected");
   assert.equal((await alert()).n,0);
+  assert.equal((await row("select count(*)::int n from game_notifications where game=$1 and kind='reportRejected' and state='queued'",[g.id])).n,2);
   await assert.rejects(act(1,"verify",5));
   await assert.rejects(submit(5,51),{code:"23505"});
   assert.deepEqual((await act(3,"context",5)).roster,snapshot.roster);
