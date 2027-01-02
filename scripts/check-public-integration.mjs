@@ -73,6 +73,7 @@ await check("/auth/callback?next=//example.org",307,{},response => new URL(respo
 const sameOrigin = { ...emptyPost, headers: { ...emptyPost.headers, origin } };
 await check("/api/coach/roster",401,sameOrigin);
 await check("/api/results",401,sameOrigin);
+await check("/api/support",401,sameOrigin);
 await check("/api/competition",401,sameOrigin);
 await check("/api/staff/rules",401,sameOrigin);
 await check("/api/staff/management",403,sameOrigin);

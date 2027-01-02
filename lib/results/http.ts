@@ -27,19 +27,19 @@ export function databaseError(error: { code: string }) {
 type Handler = (admin: ReturnType<typeof createAdminClient>, actor: string,
   body: Record<string, unknown>, access: PortalAccess) => Promise<Response>;
 
-export async function authorizedPost(request: Request, run: Handler) {
+export async function authorizedPost(request: Request, run: Handler, scope: "staffOrCoach" | "linkedAccount" = "staffOrCoach") {
   const origin = request.headers.get("origin");
   if (origin !== new URL(request.url).origin ||
       request.headers.get("sec-fetch-site") === "cross-site") return failure(403, "Invalid origin.");
   if (request.headers.get("content-type")?.split(";")[0].toLowerCase() !== "application/json") {
     return failure(415, "Use application/json.");
   }
-  const limit = 320 * 1024;
+  const limit = scope === "linkedAccount" ? 16 * 1024 : 320 * 1024;
   if (Number(request.headers.get("content-length")) > limit) return failure(413, "Request too large.");
   try {
     const access = await getPortalAccess();
     if (!access.signedIn) return failure(401, "Sign in required.");
-    if (!access.authId || (!access.isStaff && !access.isHeadCoach)) return failure(403, "Access denied.");
+    if (!access.authId || (scope === "linkedAccount" ? !access.discordId : (!access.isStaff && !access.isHeadCoach))) return failure(403, "Access denied.");
     const reader = request.body?.getReader();
     if (!reader) return failure(400, "Missing JSON.");
     const chunks: Uint8Array[] = [];

@@ -3,7 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
 
 function safeNextPath(value: string | null) {
-  return value && ["/register", "/portal", "/coach", "/staff"].includes(value) ? value : "/register";
+  return value && ["/register", "/portal", "/coach", "/staff", "/support"].includes(value) ? value : "/register";
 }
 
 export async function GET(request: Request) {

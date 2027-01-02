@@ -20,7 +20,7 @@ export async function GET(request: Request) {
 
   const callbackUrl = new URL("/auth/callback", appOrigin);
   const next = new URL(request.url).searchParams.get("next");
-  callbackUrl.searchParams.set("next", next && ["/coach", "/staff", "/portal"].includes(next) ? next : "/register");
+  callbackUrl.searchParams.set("next", next && ["/coach", "/staff", "/portal", "/support"].includes(next) ? next : "/register");
   const supabase = await createServerClient();
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: "discord",

@@ -44,6 +44,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
                 <Link href="/portal">Player portal</Link>
                 <Link href="/coach/login">Coach portal</Link>
                 <Link href="/staff/login">Staff portal</Link>
+                <Link href="/support">Support</Link>
               </nav>
               <FooterLegalLinks />
             </div>
