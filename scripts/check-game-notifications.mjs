@@ -127,3 +127,48 @@ test("support worker sends only generic notices, suppresses unsafe destinations 
     assert.equal(f.calls.length,1);
   }
 });
+
+test("overdue game worker delays unopened or stale rounds without exhausting send attempts",async()=>{
+  for(const options of [{closed:0,actionable:false,defer:true},{closed:1,actionable:false,defer:true},{closed:1,actionable:true,defer:false}]){
+    const calls=[],updates=[];
+    const job={id:"11111111-1111-4111-8111-111111111111",game:"22222222-2222-4222-8222-222222222222",version:2,kind:"overdue",recipient:"staffAlerts",attempts:5};
+    let claimed=false;
+    const game={id:job.game,season:1,week:2,version:2,state:"scheduled",home:"home",away:"away",tipoff:new Date(Date.now()-7200000).toISOString()};
+    const admin={
+      from(table){
+        const query={select(){return query;},eq(){return query;},in(){
+          assert.equal(table,"schools");return {data:[{id:"home",name:"Home",is_active:true},{id:"away",name:"Away",is_active:true}],error:null};
+        },lt(){return {error:null};},update(value){updates.push(value);return query;},
+        maybeSingle(){assert.equal(table,"competition_games");return {data:game,error:null};},
+        single(){
+          if(table==="competition_seasons")return {data:{archived:false,closed_week:options.closed},error:null};
+          if(table==="competition_games")return {data:{version:2},error:null};
+          throw Error("Unexpected table");
+        }};
+        return query;
+      },
+      async rpc(name){
+        if(name==="claim_game_notification"){if(claimed)return {data:[],error:null};claimed=true;return {data:[job],error:null};}
+        if(name==="game_deadline")return {data:new Date(Date.now()-3600000).toISOString(),error:null};
+        if(name==="week_time_actionable")return {data:options.actionable,error:null};
+        throw Error("Unexpected RPC");
+      }
+    };
+    const mocks={
+      "server-only":{},
+      "@/lib/supabase/admin":{createAdminClient:()=>admin},
+      "@/lib/portal-access":{},
+      "@/lib/results/box-score":{},
+      "@/lib/discord-channels":{readChannelSettings:async()=>({settings:{staffAlerts:"1000000000000002"}}),listDeliveryChannels:async()=>[{id:"1000000000000002",private:true}]},
+      "@/lib/discord-notification-delivery":{sendNotification:async(...args)=>{calls.push(args);return {state:"sent"};}},
+    };
+    const exports={};
+    const source=readFileSync("lib/game-notifications.ts","utf8");
+    const code=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+    compileFunction(code,["require","exports","process"])(name=>mocks[name],exports,{env:{VERCEL_ENV:"production",NHBA_ENABLE_GAME_NOTIFICATIONS:"true"}});
+    assert.equal(await exports.dispatchGameNotifications(),1);
+    assert.equal(calls.length,options.defer?0:1);
+    assert.equal(updates.at(-1).state,options.defer?"queued":"sent");
+    if(options.defer)assert.equal(updates.at(-1).attempts,4);
+  }
+});

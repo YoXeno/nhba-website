@@ -43,3 +43,35 @@ Preserve open production registration, recruitment and releases. At the start
 of this batch, the authorized scheduling reset had left zero games and zero
 deadlines. Recheck current live state before any later release. Do not create
 a production schedule for testing.
+
+## Explicit calendar and late-round scheduling guard — 2027-01-02
+
+- Leadership selects an actual first Sunday, 11 PM America/Chicago, before
+  generating the 224 regional matchups. The portal previews the first,
+  regular-season final and scheduled national-final deadlines. All 19 dates
+  are converted individually by PostgreSQL (including daylight-saving changes).
+  Missing, invalid and expired selections fail without creating a season.
+  A repeated initialization with the same date is harmless; a different date
+  cannot overwrite an existing schedule. The prior pristine reset still
+  preserves the same season, frozen teams, transfers, opening rankings and Elo.
+- An existing later-week deadline or agreed tipoff that elapsed before the
+  preceding week's official ranking release cannot be used as a no-show.
+  The week opens after the prior week is closed; publishing standings still
+  works if a deadline is stale. The dashboard warns operations staff to extend
+  the active week. Ordinary evidence-backed forfeits remain unchanged, and
+  no automatic result or forfeit is recorded. Dates never shift automatically.
+- Independent Founder/Overseer can return a proposed or scheduled but unstarted
+  game to assigned state with a documented reason. No stat submission, roster
+  snapshot, official result or closed week may be cleared. The previous event
+  history stays intact, old versioned notification jobs become stale, and the
+  current linked coaches receive a new scheduling notice. Both coaches must
+  agree to the replacement tipoff.
+- Overdue reports for unopened rounds or deadlines that predate the round
+  opening defer without using a Discord send attempt. Valid future extensions
+  also defer. The existing schedule and notification worker configuration
+  stays in place.
+- Apply `20270102193000_explicit_schedule_calendar.sql` before deploying its
+  UI. It adds two service-only invoker functions, widens the notification kind
+  constraint and replaces two existing functions, but does not rewrite any
+  existing calendar, game, roster, rating, control or notification row. No
+  live season or game needs to be generated for verification.

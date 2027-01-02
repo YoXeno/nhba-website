@@ -7,14 +7,15 @@ import { digest } from "@/lib/results/box-score";
 
 type Admin=ReturnType<typeof createAdminClient>;
 type Job={id:string;game:string;version:number;kind:string;recipient:string;attempts:number};
+type GameOutcome=Outcome&{defer?:boolean};
 const safe=(value:unknown)=>String(value??"").replace(/[@`*_~|<>\\]/g,"").replace(/[\r\n]/g," ").slice(0,120);
 const snowflake=/^\d{15,22}$/;
 const coachUrl=()=>new URL("/coach",process.env.NEXT_PUBLIC_SITE_URL??"https://nhba-website-nhba.vercel.app").toString();
-async function deliver(admin:Admin,job:Job):Promise<Outcome> {
+async function deliver(admin:Admin,job:Job):Promise<GameOutcome> {
   const {data:game,error}=await admin.from("competition_games").select("id,season,week,version,state,home,away,tipoff,proposed_by,result").eq("id",job.game).maybeSingle();
   if(error)throw new Error("Game unavailable.");
   if(!game||game.version!==job.version)return {state:"skipped"};
-  const {data:season,error:seasonError}=await admin.from("competition_seasons").select("archived").eq("season",game.season).single();
+  const {data:season,error:seasonError}=await admin.from("competition_seasons").select("archived,closed_week").eq("season",game.season).single();
   if(seasonError)throw new Error("Season unavailable.");
   if(season.archived)return {state:"skipped"};
   const {data:schools,error:schoolError}=await admin.from("schools").select("id,name,is_active").in("id",[game.home,game.away]);
@@ -40,12 +41,20 @@ async function deliver(admin:Admin,job:Job):Promise<Outcome> {
     if(job.kind==="reminder24"&&remaining<3600000)return {state:"skipped"};
     content="**Upcoming game · "+matchup+"**\nTipoff <t:"+stamp+":F> (<t:"+stamp+":R>). Confirm your roster and eligibility.";
     buttons=[{type:1,components:[link]}];
+  } else if(job.kind==="tipoffReset"&&game.state==="assigned"&&["home","away"].includes(job.recipient)){
+    content="**Tipoff returned to scheduling · "+matchup+"**\nLeague staff cleared the unstarted appointment. Review your coach portal and agree on a new time.";
+    buttons=[{type:1,components:[link]}];
   } else if(job.kind==="overdue"&&["scheduled","playing","rejected"].includes(game.state)){
+    if(game.week<=season.closed_week)return {state:"skipped"};
+    if(game.week>season.closed_week+1)return {state:"queued",delay:900,defer:true};
     const {data:deadline,error}=await admin.rpc("game_deadline",{p_season:game.season,p_week:game.week});
     if(error)throw new Error("Deadline unavailable.");
     if(!deadline)return {state:"skipped"};
+    const actionable=await admin.rpc("week_time_actionable",{p_season:game.season,p_week:game.week,p_time:deadline});
+    if(actionable.error)throw new Error("Calendar unavailable.");
+    if(actionable.data!==true)return {state:"queued",delay:900,defer:true};
     const delay=(Date.parse(deadline)-Date.now())/1000;
-    if(delay>0)return {state:"queued",delay:delay+1};
+    if(delay>0)return {state:"queued",delay:delay+1,defer:true};
     content="**Game report overdue · "+matchup+"**\nThe game has no accepted submission. Review the league portal.";
     if(job.recipient!=="staffAlerts")buttons=[{type:1,components:[link]}];
   } else if(job.kind==="multiReport"&&job.recipient==="staffAlerts"&&["pending","disputed"].includes(game.state)){
@@ -107,11 +116,11 @@ export async function dispatchGameNotifications(gameId?:string) {
     if(error)throw new Error("Notification queue unavailable.");
     const job=data?.[0] as Job|undefined;
     if(!job)break;
-    let result:Outcome;
+    let result:GameOutcome;
     try{result=await deliver(admin,job);}
     catch{result={state:job.attempts>=5?"failed":"queued",delay:60};}
-    if(result.state==="queued"&&job.attempts>=5)result={state:"failed"};
-    const update=result.state==="queued"?{state:"queued",due_at:new Date(Date.now()+(result.delay??60)*1000).toISOString(),claimed_at:null}:{state:result.state,finished_at:new Date().toISOString()};
+    if(result.state==="queued"&&job.attempts>=5&&!result.defer)result={state:"failed"};
+    const update=result.state==="queued"?{state:"queued",due_at:new Date(Date.now()+(result.delay??60)*1000).toISOString(),claimed_at:null,...(result.defer?{attempts:Math.max(0,job.attempts-1)}:{})}:{state:result.state,finished_at:new Date().toISOString()};
     const saved=await admin.from("game_notifications").update(update).eq("id",job.id).eq("state","sending");
     if(saved.error)throw new Error("Notification outcome unavailable.");
     processed++;
