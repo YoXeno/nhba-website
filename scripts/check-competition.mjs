@@ -228,22 +228,43 @@ test("two heads schedule, freeze eligibility, submit, receive a rejection and re
   const snapshot=await act(2,"context",3);
   assert.equal(snapshot.roster.length,12);
   await db.exec("reset role; insert into player_suspensions(player,games,issued_by,evidence) select player_slug,1,md5('1')::uuid,'after tipoff' from player_identities where roblox_user_id='4'; set role service_role");
+  const endings=[{quarter:3,remainingSeconds:150},{quarter:4,remainingSeconds:0}];
+  const nativeFile=(h,a)=>{
+    const exportSegment=segment(snapshot,h,a);
+    const team=side=>Object.fromEntries(exportSegment[side].Players.map(({RobloxUserId,...stats})=>[
+      snapshot.roster.find(m=>m.roblox===RobloxUserId).username,stats]));
+    return JSON.stringify({Home:team("Home"),Away:team("Away")});
+  };
   const submit=async(v,h)=>{
-    const files=[JSON.stringify(segment(snapshot,h,40))];
-    return act(2,"submit",v,combineExports(files,snapshot),null,files);
+    const files=[nativeFile(30,20),nativeFile(h-30,20)];
+    return act(2,"submit",v,combineExports(files,snapshot,{quarterSeconds:360,endings}),null,files);
   };
   assert.equal((await submit(3,51)).state,"pending");
+  const alert=()=>row("select count(*)::int n from game_notifications where game=$1 and kind='multiReport' and recipient='staffAlerts' and state='queued'",[g.id]);
+  assert.equal((await alert()).n,1);
+  assert.equal((await submit(3,51)).duplicate,true);
+  assert.equal((await alert()).n,1);
   await assert.rejects(act(2,"reject",4,{},"bad"),{code:"42501"});
   await assert.rejects(act(1,"reject",4),{code:"22023"});
   assert.equal((await act(1,"reject",4,{},"Check final quarter")).state,"rejected");
+  assert.equal((await alert()).n,0);
   await assert.rejects(act(1,"verify",5));
   await assert.rejects(submit(5,51),{code:"23505"});
   assert.deepEqual((await act(3,"context",5)).roster,snapshot.roster);
   assert.equal((await submit(5,52)).state,"pending");
+  assert.equal((await alert()).n,1);
   await assert.rejects(submit(5,53),{code:"40001"});
   await act(1,"verify",6);
+  assert.equal((await alert()).n,0);
   const saved=await row("select result,rejection_note from competition_games where id=$1",[g.id]);
   assert.equal(saved.result.home,52);
+  assert.equal(saved.result.away,40);
+  const audit=await row("select originals,candidate from game_events where game_id=$1 and action='submit' order by version desc limit 1",[g.id]);
+  assert.equal(audit.originals.length,2);
+  assert.deepEqual(audit.candidate.segmentEndings,endings);
+  assert.equal(audit.candidate.elapsedSeconds,1440);
+  assert.deepEqual(audit.candidate.segmentReports.map(s=>[s.home,s.away]),[[30,20],[22,20]]);
+  assert.deepEqual(audit.candidate.segmentReports[1].comparison,{same:11,changed:1,added:0,absent:0});
   assert.equal(saved.rejection_note,null);
   assert.equal((await row("select reason from game_events where game_id=$1 and action='reject'",[g.id])).reason,"Check final quarter");
   assert.equal((await row("select remaining from suspension_balance")).remaining,1);
@@ -289,4 +310,61 @@ test("native username export reproduces supplied 120–135 game without storing 
   const second=JSON.stringify(native);
   const split=combineExports([raw,second],game,{...timing,segments:[1,3]});
   assert.deepEqual([split.home,split.away,split.quarters],[238,270,4]);
+});
+
+test("native interrupted games resume at a partial-quarter clock boundary", () => {
+  const game = {home:"h",away:"a",roster:[
+    {player:"p",username:"P",roblox:"1",side:"home",suspensions:[]},
+    {player:"q",username:"Q",roblox:"2",side:"away",suspensions:[]},
+  ]};
+  const stats=(score,plus,assists)=>({...Object.fromEntries(fields.map(k=>[k,0])),
+    FreeThrowsAttempted:score,FreeThrowsMade:score,PlusMinus:plus,Assists:assists});
+  const file=(h,a,plus,assists)=>JSON.stringify({Home:{P:stats(h,plus,assists)},Away:{Q:stats(a,-plus,0)}});
+  const files=[file(40,35,5,6),file(18,21,-3,4),file(12,9,3,2)];
+  const at=(quarter,remainingSeconds)=>({quarter,remainingSeconds});
+  const combine=(raw,endings,quarterSeconds=360)=>combineExports(raw,game,{quarterSeconds,endings});
+  // First interruption: Q3 with 2:30 remaining; second: Q4, 1:00 remaining.
+  const early=combine([files[0]],[at(3,150)]);
+  assert.equal(early.quarters,2);
+  assert.equal(early.elapsedSeconds,930);
+  assert.equal(early.complete,false);
+  const complete=combine(files,[at(3,150),at(4,60),at(4,0)]);
+  assert.deepEqual([complete.home,complete.away,complete.quarters,complete.elapsedSeconds],[70,65,4,1440]);
+  assert.equal(complete.lines[0].PlusMinus,5);
+  assert.equal(complete.lines[0].Assists,12);
+  assert.equal(complete.complete,true);
+  assert.deepEqual(complete.segmentEndings,[at(3,150),at(4,60),at(4,0)]);
+  // Q4 is not "complete" until the clock expires (or mercy rules apply).
+  assert.equal(combine(files.slice(0,2),[at(3,150),at(4,30)]).complete,false);
+  assert.equal(combine([file(50,20,30,1)],[at(3,30)]).complete,true);
+  assert.equal(combine([file(20,20,0,1)],[at(4,0)]).complete,false);
+  assert.throws(()=>combine(files.slice(0,2),[at(3,150),at(3,180)]),/advance/);
+  assert.throws(()=>combine(files.slice(0,2),[at(2,0),at(3,360)]),/advance/);
+  assert.throws(()=>combine(files.slice(0,2),[at(4,0),at(4,0)]),/advance/);
+  assert.throws(()=>combine([files[0]],[at(1,360)]),/advance/);
+  assert.throws(()=>combine([files[0]],[at(3,361)]));
+  assert.throws(()=>combine([files[0]],[at(5,0)]));
+  assert.throws(()=>combine([files[0]],[at(3,-1)]));
+  assert.throws(()=>combine([files[0]],[at(3,1.5)]));
+  assert.throws(()=>combine(files, [at(4,0)]));
+  assert.throws(()=>combine([files[0],files[0]],[at(3,150),at(4,0)]),/Repeated/);
+  // Same numerical stats after JSON keys are reordered must still be rejected.
+  const original=JSON.parse(files[0]);
+  const reverse=stats=>Object.fromEntries(Object.entries(stats).reverse());
+  const reordered=JSON.stringify({Away:{Q:reverse(original.Away.Q)},Home:{P:reverse(original.Home.P)}});
+  assert.throws(()=>combine([files[0],reordered],[at(3,150),at(4,0)]),/Repeated/);
+  // A single changed number is enough for a distinct sheet, but it is reviewable.
+  original.Home.P.Assists++;
+  const changed=combine([files[0],JSON.stringify(original)],[at(3,150),at(4,0)]);
+  assert.deepEqual(changed.segmentReports[1].comparison,{same:1,changed:1,added:0,absent:0});
+  assert.equal(changed.segmentReports[0].lines[0].Assists,6);
+  assert.equal(changed.lines[0].Assists,13);
+  assert.deepEqual(complete.segmentReports[1].comparison,{same:0,changed:2,added:0,absent:0});
+  assert.deepEqual(complete.segmentReports.map(s=>[s.home,s.away]),[[40,35],[18,21],[12,9]]);
+  assert.throws(()=>combine([files[0],files[1].replace('"P":','"WrongPlayer":')],[at(3,150),at(4,0)]),/Unknown/);
+
+  // Full-game uploads are still accepted using the same clock format.
+  const full=combine([files[0]],[at(4,0)]);
+  assert.equal(full.complete,true);
+  assert.deepEqual(full.hashes,combineExports([files[0]],game,{quarterSeconds:360,segments:[4]}).hashes);
 });
