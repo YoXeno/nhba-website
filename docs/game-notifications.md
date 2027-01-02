@@ -9,7 +9,7 @@ and one-hour reminders when those windows are still in the future. Scheduled,
 playing and rejected games without an accepted report queue deadline alerts
 to both coaches and the configured private staff-alerts channel. Official
 results go to the configured results channel with the score and public
-box-score link. Corrections use the same official-results path.
+box-score link. Corrections use the same official-results path. New multi-sheet game reports and corrections queue one private staff-alerts message to compare the constituent stat sheets and restart clocks. They remain pending or disputed; the notice never publishes the score. Apply the multi-sheet review alerts migration before deploying the corresponding reporting changes.
 
 ## Deployment order
 

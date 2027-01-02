@@ -1,12 +1,12 @@
 import { after } from "next/server";
 import { dispatchGameNotifications } from "@/lib/game-notifications";
 import { rpcAccess } from "@/lib/portal-access";
-import { combineExports, digest, fields, points, type Line, type Member } from "@/lib/results/box-score";
+import { combineExports, digest, fields, points, type Line, type Member, type SegmentReport } from "@/lib/results/box-score";
 import { authorizedPost, databaseError, failure, reply } from "@/lib/results/http";
 import { hasCapability } from "@/lib/discord-policy";
 
 const actions = new Set(["context","pregame","propose","confirm","start","preview","submit","correct","dispute","reject","previewCorrection","history",
-  "flag","verify","forfeit","double-forfeit","ffl","choose","replay"]);
+  "flag","verify","forfeit","double-forfeit","ffl","choose","replay","segments"]);
 
 function boxScore(report: { home: number; away: number; lines: Line[] },includePlayer=false) {
   return {
@@ -70,7 +70,8 @@ export async function POST(request: Request) {
           rejection: g.state === "rejected" ? g.rejection_note : null,
           violations: g.candidate?.violations ?? [], choice: g.choice, complete: g.candidate?.complete,
           review: g.candidate?.review, quarters: g.candidate?.quarters, duration:g.candidate?.duration,
-          segmentQuarters:g.candidate?.segmentQuarters,
+          segmentQuarters:g.candidate?.segmentQuarters, segmentEndings:g.candidate?.segmentEndings,
+          elapsedSeconds:g.candidate?.elapsedSeconds, segmentCount:g.candidate?.segmentReports?.length,
           deadline:deadlines.get(g.week)??null, completedAt:g.completed_at, advanceSchool:g.advance_school,
           canProtest:!staff && Boolean(g.completed_at) && Date.now()-Date.parse(g.completed_at)<=86400000 && ["pending","verified","corrected","forfeited","double-forfeited"].includes(g.state),
           canForfeit: leadership && g.week <= closed_week+1 &&
@@ -129,6 +130,13 @@ export async function POST(request: Request) {
       };
       return reply({home:counts("home"),away:counts("away")});
     }
+    if (action === "segments") {
+      if (!access.isStaff || (!ctx.canReview && !ctx.canRule)) return failure(403,"An independent reviewer is required.");
+      if (ctx.version!==version) return failure(409,"Game changed. Refresh the schedule.");
+      const reports=ctx.candidate?.segmentReports as SegmentReport[]|undefined;
+      if (!Array.isArray(reports)) return reply({items:[]});
+      return reply({items:reports.map(report=>({...boxScore(report),comparison:report.comparison}))});
+    }
     if (action === "history") {
       if (!ctx.canRule) return failure(403, "An independent reviewer is required.");
       const events = await admin.from("game_events").select("version,action,state,created_at,reason")
@@ -145,6 +153,7 @@ export async function POST(request: Request) {
         side: ctx.side, canRule: ctx.canRule, choice: ctx.choice,
         candidate: ctx.candidate && { home: ctx.candidate.home, away: ctx.candidate.away,
           quarters: ctx.candidate.quarters, complete: ctx.candidate.complete, review: ctx.candidate.review,
+          segmentEndings:ctx.candidate.segmentEndings, elapsedSeconds:ctx.candidate.elapsedSeconds,
           violations: ctx.candidate.violations, lines: boxScore(ctx.candidate).lines } });
     }
     if (typeof version !== "number" || !Number.isSafeInteger(version) || version<0) return failure(400,"Missing version.");
@@ -158,7 +167,8 @@ export async function POST(request: Request) {
         const states = action === "preview" ? ["playing","rejected"] : ["verified","corrected","pending","disputed"];
         if (!states.includes(ctx.state) || ctx.version !== version) return failure(409,"Game changed. Refresh the schedule.");
         return reply({ ...boxScore(report), quarters: report.quarters, complete: report.complete,
-          review: report.review, violations: report.violations });
+          review: report.review, violations: report.violations,
+          ...("segmentEndings" in report ? {segmentEndings:report.segmentEndings,elapsedSeconds:report.elapsedSeconds} : {}) });
       }
       Object.assign(data,report);
     } else if (action === "propose") {

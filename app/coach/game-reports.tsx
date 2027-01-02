@@ -6,14 +6,15 @@ import { useCallback, useEffect, useState } from "react";
 import { BoxScore, type Report } from "../league-data/box-score";
 
 type Side = "home" | "away";
-type Timing = { quarterSeconds:number; segments:number[] };
-type Preview = Report & { quarters: number; complete: boolean; review: boolean; violations: Side[] };
+type ClockEnding = { quarter:number; remainingSeconds:number };
+type Timing = { quarterSeconds:number; endings:ClockEnding[] };
+type Preview = Report & { quarters: number; complete: boolean; review: boolean; violations: Side[]; segmentEndings?:ClockEnding[]; elapsedSeconds?:number };
 type Team = { id:string; name: string; slug: string };
 type Game = {
   id: string; week: number; stage: string; state: keyof typeof labels; version: number;
   home: Team; away: Team; side: Side | null; proposedBy: Side | null; tipoff: string | null;
   canStart: boolean; canForfeit: boolean; report: Report | null;
-  rejection: string | null; duration?:number; segmentQuarters?:number[]; complete: boolean; review: boolean; quarters: number;
+  rejection: string | null; duration?:number; segmentQuarters?:number[]; segmentEndings?:ClockEnding[]; elapsedSeconds?:number; segmentCount?:number; complete: boolean; review: boolean; quarters: number;
   violations: Side[]; choice: "ffl" | "replay" | null;
   deadline:string|null; completedAt:string|null;advanceSchool:string|null;canProtest:boolean;
 };
@@ -30,6 +31,11 @@ const labels = {
 const button = "button button-outline";
 const primary = "button button-primary";
 const input = "mt-1";
+
+function clockLabel(end:ClockEnding) {
+  return "Q"+end.quarter+" "+Math.floor(end.remainingSeconds/60)+":"+String(end.remainingSeconds%60).padStart(2,"0");
+}
+
 
 async function results<T>(body: Record<string, unknown>, signal?: AbortSignal, url = "/api/results"): Promise<T> {
   const response = await fetch(url, {
@@ -87,6 +93,30 @@ function EligibilityCheck({ game }: { game: Game }) {
         <p className="text-sm text-slate-300">Rosters and suspensions are checked again at tipoff.</p>
       </>}
     </div>
+  </div>;
+}
+
+type Sheet = Report & { comparison?:{same:number;changed:number;added:number;absent:number} };
+function SheetReview({game}:{game:Game}) {
+  const [sheets,setSheets]=useState<Sheet[]>();
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  async function load() {
+    setBusy(true);setError("");
+    try { setSheets((await results<{items:Sheet[]}>({action:"segments",game:game.id,version:game.version})).items); }
+    catch(e) { setError(e instanceof Error?e.message:"Cannot compare sheets."); }
+    finally { setBusy(false); }
+  }
+  return <div className="portal-panel space-y-3">
+    <h4 className="font-bold">Interrupted-game review · {game.segmentCount} stat sheets</h4>
+    <p className="text-sm text-slate-300">Check that each sheet belongs to this matchup, represents new stats and continues at the reported restart clock. Substitutions can change the players shown.</p>
+    {!sheets && <button className={button} disabled={busy} onClick={()=>void load()}>{busy?"Loading…":"Compare individual stat sheets"}</button>}
+    {error && <p className="text-amber-200" role="alert">{error}</p>}
+    {sheets?.map((sheet,index)=><details key={index} className="space-y-2">
+      <summary className="cursor-pointer font-bold">File {index+1} · {sheet.home}–{sheet.away}{game.segmentEndings?.[index] ? " · "+clockLabel(game.segmentEndings[index]) : ""}</summary>
+      {sheet.comparison && <p className="text-sm text-slate-300">{sheet.comparison.changed} player(s) with changed stats · {sheet.comparison.same} unchanged · {sheet.comparison.added} newly listed · {sheet.comparison.absent} absent from this sheet.</p>}
+      <BoxScore game={game} report={sheet}/>
+    </details>)}
   </div>;
 }
 
@@ -223,12 +253,14 @@ function GameDetail({ game, refresh, staff, leadership, readOnly, checkEligibili
       : <p>Refresh at tipoff. The previous week must be closed before starting.</p>)}
     {game.rejection && <p className="text-amber-200">Returned to coaches · {game.rejection}</p>}
     {game.report && <BoxScore game={game} report={game.report} />}
+    {staff && (game.segmentCount??0)>1 && <SheetReview key={game.id+":"+game.version} game={game}/>}
     {staff && readOnly && game.report && <form className="space-y-2" onSubmit={e=>{e.preventDefault();void run(async()=>{
       await results({action:"create",kind:"correction",game:game.id,evidence:reason},undefined,"/api/staff/rules");setReason("");setError("Correction request recorded for leadership review.");
     });}}><label>Correction request evidence<textarea className={input} value={reason} onChange={e=>setReason(e.target.value)} required maxLength={1500}/></label><button className={button} disabled={busy}>Request correction</button></form>}
     {pending && <>
       {game.duration && <p>{game.quarters} quarters · {game.duration} seconds per quarter
-        {game.segmentQuarters && " · Reported quarters by file " + game.segmentQuarters.join(" + ")}</p>}
+        {game.segmentQuarters && " · Reported quarters by file " + game.segmentQuarters.join(" + ")}
+        {game.segmentEndings && " · Reported end clocks: " + game.segmentEndings.map(clockLabel).join(" → ")}</p>}
       <p>Awaiting staff review. This report does not count toward official stats, standings or Elo.</p>
       {!game.complete && <p>Incomplete or tied game. Check all segments.</p>}
       {game.review && <p>Suspended player with an all-zero line. Participation requires evidence.</p>}
@@ -299,22 +331,34 @@ function GameDetail({ game, refresh, staff, leadership, readOnly, checkEligibili
     {!!native.length && <form className="space-y-3" onChange={()=>setDraft(null)} onSubmit={e=>{
       e.preventDefault();
       const data = new FormData(e.currentTarget);
-      const timing = { quarterSeconds:Number(data.get("seconds")), segments:native.map((_,i)=>Number(data.get("file"+i))) };
+      const endings = native.map((_,i)=>{
+        const [minutes,seconds]=String(data.get("clock"+i)).split(":").map(Number);
+        return {quarter:Number(data.get("quarter"+i)),remainingSeconds:minutes*60+seconds};
+      });
+      const timing = { quarterSeconds:Number(data.get("seconds")), endings };
       void run(()=>checkFiles(native.map(s=>s.text),timing));
     }}>
       <fieldset className="space-y-3" disabled={busy}>
         <legend>Confirm game timing missing from the export</legend>
         <label className="block">Seconds per quarter<input type="number" required min={1} max={3600} name="seconds" className={input} /></label>
-        {native.map((file,i)=><label className="block" key={i}>
-          File {i+1} · {file.name} · Quarters played in this file
-          <input type="number" required name={"file"+i} min={1} max={4} className={input} />
-        </label>)}
-        {native.length>1 && <p>Check the file order. Use consecutive segments only. Cumulative exports would count earlier stats twice.</p>}
+        {native.map((file,i)=><fieldset className="space-y-2" key={i}>
+          <legend className="text-sm font-bold break-all">File {i+1} · {file.name}</legend>
+          <div className="flex flex-wrap items-end gap-3">
+            <label>Ending quarter<select className={input} name={"quarter"+i} defaultValue={i===native.length-1?"4":""} required>
+              <option value="" disabled>Select quarter</option>
+              {[1,2,3,4].map(q=><option key={q} value={q}>Q{q}</option>)}
+            </select></label>
+            <label>Time remaining (M:SS)<input className={input} name={"clock"+i} type="text" required
+              pattern="[0-9]{1,2}:[0-5][0-9]" placeholder="2:30" defaultValue={i===native.length-1?"0:00":""}/></label>
+          </div>
+        </fieldset>)}
+        {native.length>1 && <p>Use independent stat sheets in game order. Enter the agreed restart time (nearest supported 30-second interval) as the end of each interrupted file. The next file continues from that clock, not a new quarter. Do not upload cumulative totals.</p>}
+        {native.length===1 && <p>For a full game, use Q4 at 0:00. For an early mercy or interruption, enter the actual ending quarter and approximate remaining clock.</p>}
         <button className={primary}>Preview box score</button>
       </fieldset>
     </form>}
     {draft && preview && <>
-      <h3 className="text-lg font-bold">Final score preview · {preview.quarters} quarters</h3>
+      <h3 className="text-lg font-bold">Final score preview · {preview.segmentEndings?.length ? clockLabel(preview.segmentEndings.at(-1)!) : preview.quarters+" quarters"}</h3>
       <BoxScore game={game} report={preview} />
       {!preview.complete && <p className="text-amber-200">Tied or incomplete game. Check for missing segments before submitting for review.</p>}
       {preview.review && <p className="text-amber-200">A suspended player has an all-zero line. Staff must review participation.</p>}
